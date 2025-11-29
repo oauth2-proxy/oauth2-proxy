@@ -1,6 +1,8 @@
 package options
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/testutil"
@@ -206,12 +208,12 @@ var _ = Describe("Legacy Options", func() {
 			URI:                   "",
 			Static:                ptr.To(true),
 			StaticCode:            &validStaticCode,
-			InsecureSkipTLSVerify: ptr.To(DefaultUpsteamInsecureSkipTLSVerify),
-			PassHostHeader:        ptr.To(DefaultStaticPassHostHeader),
-			ProxyWebSockets:       ptr.To(DefaultStaticProxyWebSockets),
-			FlushInterval:         ptr.To(DefaultUpstreamFlushInterval),
-			Timeout:               ptr.To(DefaultUpstreamTimeout),
-			DisableKeepAlives:     ptr.To(DefaultUpstreamDisableKeepAlives),
+			InsecureSkipTLSVerify: ptr.To(false),
+			PassHostHeader:        nil,
+			ProxyWebSockets:       nil,
+			FlushInterval:         nil,
+			Timeout:               nil,
+			DisableKeepAlives:     ptr.To(false),
 		}
 
 		invalidStatic := "static://abc"
@@ -222,12 +224,12 @@ var _ = Describe("Legacy Options", func() {
 			URI:                   "",
 			Static:                ptr.To(true),
 			StaticCode:            &invalidStaticCode,
-			InsecureSkipTLSVerify: ptr.To(DefaultUpsteamInsecureSkipTLSVerify),
-			PassHostHeader:        ptr.To(DefaultStaticPassHostHeader),
-			ProxyWebSockets:       ptr.To(DefaultStaticProxyWebSockets),
-			FlushInterval:         ptr.To(DefaultUpstreamFlushInterval),
-			Timeout:               ptr.To(DefaultUpstreamTimeout),
-			DisableKeepAlives:     ptr.To(DefaultUpstreamDisableKeepAlives),
+			InsecureSkipTLSVerify: ptr.To(false),
+			PassHostHeader:        nil,
+			ProxyWebSockets:       nil,
+			FlushInterval:         nil,
+			Timeout:               nil,
+			DisableKeepAlives:     ptr.To(false),
 		}
 
 		invalidHTTP := ":foo"
@@ -936,6 +938,24 @@ var _ = Describe("Legacy Options", func() {
 	})
 
 	Context("Legacy Providers", func() {
+		DescribeTable("loads and converts a Bitbucket workspace",
+			func(config string, args []string) {
+				configPath := filepath.Join(GinkgoT().TempDir(), "oauth2-proxy.cfg")
+				Expect(os.WriteFile(configPath, []byte(config), 0600)).To(Succeed())
+
+				flags := NewLegacyFlagSet()
+				Expect(flags.Parse(args)).To(Succeed())
+				legacyOpts := NewLegacyOptions()
+				Expect(Load(configPath, flags, legacyOpts)).To(Succeed())
+
+				opts, err := legacyOpts.ToOptions()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(opts.Providers[0].BitbucketConfig.Workspace).To(Equal("myworkspace"))
+			},
+			Entry("from config", "provider=\"bitbucket\"\nbitbucket_workspace=\"myworkspace\"\n", nil),
+			Entry("from flags", "", []string{"--provider=bitbucket", "--bitbucket-workspace=myworkspace"}),
+		)
+
 		type convertProvidersTableInput struct {
 			legacyProvider    LegacyProvider
 			expectedProviders Providers
@@ -1083,6 +1103,56 @@ var _ = Describe("Legacy Options", func() {
 				legacyProvider:    legacyConfigLegacyProvider,
 				expectedProviders: Providers{internalConfigProvider},
 				errMsg:            "",
+			}),
+		)
+	})
+
+	Context("Legacy Cookie", func() {
+		type convertCookieTableInput struct {
+			legacyCookie   LegacyCookie
+			expectedCookie Cookie
+		}
+
+		// Test cases and expected outcomes
+		fullCookie := Cookie{
+			Name:                "_oauth2_proxy",
+			Secret:              "",
+			Domains:             nil,
+			Path:                "/",
+			Expire:              time.Duration(168) * time.Hour,
+			Refresh:             time.Duration(0),
+			Secure:              ptr.To(true),
+			HTTPOnly:            ptr.To(true),
+			SameSite:            "",
+			CSRFPerRequest:      ptr.To(false),
+			CSRFPerRequestLimit: 0,
+			CSRFExpire:          time.Duration(15) * time.Minute,
+		}
+
+		fullLegacyCookie := LegacyCookie{
+			Name:                "_oauth2_proxy",
+			Secret:              "",
+			Domains:             nil,
+			Path:                "/",
+			Expire:              time.Duration(168) * time.Hour,
+			Refresh:             time.Duration(0),
+			Secure:              true,
+			HTTPOnly:            true,
+			SameSite:            "",
+			CSRFPerRequest:      false,
+			CSRFPerRequestLimit: 0,
+			CSRFExpire:          time.Duration(15) * time.Minute,
+		}
+
+		DescribeTable("convertLegacyCookie",
+			func(in *convertCookieTableInput) {
+				cookie := in.legacyCookie.convert()
+
+				Expect(cookie).To(BeEquivalentTo(in.expectedCookie))
+			},
+			Entry("with all attributes", &convertCookieTableInput{
+				legacyCookie:   fullLegacyCookie,
+				expectedCookie: fullCookie,
 			}),
 		)
 	})

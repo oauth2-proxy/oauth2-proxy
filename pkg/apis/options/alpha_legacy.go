@@ -72,6 +72,13 @@ func alphaSections() []alphaSection {
 				opts.Providers = alpha.Providers
 			},
 		},
+		{
+			yamlKeys:   []string{"cookie"},
+			legacyKeys: legacyKeysOf(LegacyCookie{}),
+			useAlpha: func(opts *Options, alpha *AlphaOptions) {
+				opts.Cookie = alpha.Cookie
+			},
+		},
 	}
 }
 
