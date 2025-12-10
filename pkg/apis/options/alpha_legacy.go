@@ -32,6 +32,16 @@ func alphaSections() []alphaSection {
 		}
 	}
 
+	// The refresh period is a legacy cookie option, but part of the session
+	cookieKeys, sessionKeys := []string{}, legacyKeysOf(LegacySessionOptions{})
+	for _, key := range legacyKeysOf(LegacyCookie{}) {
+		if key == "cookie_refresh" {
+			sessionKeys = append(sessionKeys, key)
+		} else {
+			cookieKeys = append(cookieKeys, key)
+		}
+	}
+
 	return []alphaSection{
 		{
 			yamlKeys:   []string{"upstreamConfig"},
@@ -74,9 +84,16 @@ func alphaSections() []alphaSection {
 		},
 		{
 			yamlKeys:   []string{"cookie"},
-			legacyKeys: legacyKeysOf(LegacyCookie{}),
+			legacyKeys: cookieKeys,
 			useAlpha: func(opts *Options, alpha *AlphaOptions) {
 				opts.Cookie = alpha.Cookie
+			},
+		},
+		{
+			yamlKeys:   []string{"session"},
+			legacyKeys: sessionKeys,
+			useAlpha: func(opts *Options, alpha *AlphaOptions) {
+				opts.Session = alpha.Session
 			},
 		},
 	}

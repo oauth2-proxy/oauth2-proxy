@@ -26,13 +26,20 @@ func MakeCookieFromOptions(req *http.Request, value string, opts *options.Cookie
 		domain = opts.Domains[len(opts.Domains)-1]
 	}
 
+	var httpOnly bool
+	if opts.ScriptAccess == options.ScriptAccessAllowed {
+		httpOnly = false
+	} else {
+		httpOnly = true
+	}
+
 	c := &http.Cookie{
 		Name:     opts.Name,
 		Value:    value,
 		Path:     opts.Path,
 		Domain:   domain,
-		HttpOnly: ptr.Deref(opts.HTTPOnly, options.DefaultCookieHTTPOnly),
-		Secure:   ptr.Deref(opts.Secure, options.DefaultCookieSecure),
+		HttpOnly: httpOnly,
+		Secure:   !ptr.Deref(opts.Insecure, options.DefaultCookieInsecure),
 		SameSite: ParseSameSite(opts.SameSite),
 	}
 
@@ -67,17 +74,18 @@ func GetCookieDomain(req *http.Request, cookieDomains []string) string {
 	return ""
 }
 
-// ParseSameSite a valid http.SameSite value from a user supplied string for use of making cookies.
-func ParseSameSite(v string) http.SameSite {
+// Parse a valid http.SameSite value from a user supplied string for use of making cookies.
+func ParseSameSite(v options.SameSiteMode) http.SameSite {
 	switch v {
-	case "lax":
+	case options.SameSiteLax:
 		return http.SameSiteLaxMode
-	case "strict":
+	case options.SameSiteStrict:
 		return http.SameSiteStrictMode
-	case "none":
+	case options.SameSiteNone:
 		return http.SameSiteNoneMode
-	case "":
-		return 0
+	case options.SameSiteDefault:
+		// Default to Lax if not specified, as per https://web.dev/samesite-cookies-explained/#samesite-by-default
+		return http.SameSiteLaxMode
 	default:
 		panic(fmt.Sprintf("Invalid value for SameSite: %s", v))
 	}
