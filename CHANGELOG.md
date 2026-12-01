@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3624](https://github.com/oauth2-proxy/oauth2-proxy/pull/3624) feat(google): check group membership concurrently (fixes [#3623](https://github.com/oauth2-proxy/oauth2-proxy/issues/3623)) (@leosch1)
+
 # V7.15.6
 
 ## Release Highlights
