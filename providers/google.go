@@ -22,6 +22,7 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	"golang.org/x/sync/errgroup"
 	admin "google.golang.org/api/admin/directory/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/impersonate"
@@ -56,6 +57,10 @@ type claims struct {
 const (
 	googleProviderName = "Google"
 	googleDefaultScope = "profile email"
+
+	// maxConcurrentGroupChecks limits the Admin Directory API calls in
+	// flight when checking the configured groups of one session.
+	maxConcurrentGroupChecks = 10
 )
 
 var (
@@ -264,11 +269,26 @@ func (p *GoogleProvider) EnrichSession(_ context.Context, s *sessions.SessionSta
 // specified group(s).
 func (p *GoogleProvider) setGroupRestriction(groups []string, adminService *admin.Service) func(*sessions.SessionState) bool {
 	return func(s *sessions.SessionState) bool {
+		// Check the groups concurrently: each check is a separate API call.
+		// Each goroutine writes only its own slot, which keeps the groups in
+		// their configured order.
+		isMember := make([]bool, len(groups))
+		var g errgroup.Group
+		g.SetLimit(maxConcurrentGroupChecks)
+		for i, group := range groups {
+			g.Go(func() error {
+				isMember[i] = userInGroup(adminService, group, s.Email)
+				return nil
+			})
+		}
+		// userInGroup logs its own errors and never returns one.
+		_ = g.Wait()
+
 		// Reset our saved Groups in case membership changed
 		// This is used by `Authorize` on every request
 		s.Groups = make([]string, 0, len(groups))
-		for _, group := range groups {
-			if userInGroup(adminService, group, s.Email) {
+		for i, group := range groups {
+			if isMember[i] {
 				s.Groups = append(s.Groups, group)
 			}
 		}

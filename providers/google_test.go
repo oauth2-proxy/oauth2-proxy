@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
@@ -304,6 +306,58 @@ func TestGoogleProvider_userInGroup(t *testing.T) {
 
 	result = userInGroup(service, "group@example.com", "non-member-out-of-domain@otherexample.com")
 	assert.False(t, result)
+}
+
+func TestGoogleProvider_setGroupRestriction(t *testing.T) {
+	const groupCount = 25
+
+	var inFlight, maxInFlight atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			highest := maxInFlight.Load()
+			if current <= highest || maxInFlight.CompareAndSwap(highest, current) {
+				break
+			}
+		}
+		// Hold the request so that concurrent checks overlap.
+		time.Sleep(20 * time.Millisecond)
+
+		// The member belongs to every group whose number is divisible by 3.
+		var number int
+		fmt.Sscanf(r.URL.Path, "/admin/directory/v1/groups/group-%d@example.com/hasMember/", &number)
+		fmt.Fprintf(w, `{"isMember":%t}`, number%3 == 0)
+	}))
+	defer ts.Close()
+
+	service, err := admin.NewService(context.Background(), option.WithHTTPClient(ts.Client()))
+	assert.NoError(t, err)
+	service.BasePath = ts.URL
+
+	groups := make([]string, 0, groupCount)
+	expected := []string{}
+	for i := range groupCount {
+		group := fmt.Sprintf("group-%d@example.com", i)
+		groups = append(groups, group)
+		if i%3 == 0 {
+			expected = append(expected, group)
+		}
+	}
+
+	validator := newGoogleProvider(t).setGroupRestriction(groups, service)
+
+	session := &sessions.SessionState{Email: "member@example.com"}
+	assert.True(t, validator(session))
+	assert.Equal(t, expected, session.Groups, "groups keep their configured order")
+	assert.Greater(t, maxInFlight.Load(), int32(1), "groups are checked concurrently")
+	assert.LessOrEqual(t, maxInFlight.Load(), int32(maxConcurrentGroupChecks))
+
+	session = &sessions.SessionState{Email: "member@example.com"}
+	validator = newGoogleProvider(t).setGroupRestriction(
+		[]string{"group-1@example.com", "group-2@example.com"}, service)
+	assert.False(t, validator(session))
+	assert.Empty(t, session.Groups)
 }
 
 func TestGoogleProvider_getUserGroups(t *testing.T) {
