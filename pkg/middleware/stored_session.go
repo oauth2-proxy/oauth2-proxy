@@ -233,7 +233,15 @@ func (s *storedSessionLoader) refreshSessionIfNeeded(rw http.ResponseWriter, req
 		}
 
 		// For non-fatal errors (network issues, timeouts), keep the session
-		// and let validateSession determine if it's still usable
+		// and let validateSession determine if it's still usable.
+		// Temporarily mark Refreshed for this validation pass so OIDC
+		// ValidateSession does not reject a still-unexpired session due to an
+		// earlier expired ID token, without leaving Refreshed set on a failed refresh.
+		prevRefreshed := session.Refreshed
+		session.Refreshed = true
+		defer func() {
+			session.Refreshed = prevRefreshed
+		}()
 	}
 
 	// Validate all sessions after any Redeem/Refresh operation (fail or success)

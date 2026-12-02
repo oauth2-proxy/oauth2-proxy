@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -848,6 +849,143 @@ func TestIsFatalRefreshError(t *testing.T) {
 			result := isFatalRefreshError(tt.err)
 			if result != tt.expected {
 				t.Errorf("isFatalRefreshError(%v) = %v, want %v", tt.err, result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestRefreshSessionIfNeededNonFatalRefreshError(t *testing.T) {
+	createdPast := time.Now().Add(-5 * time.Minute)
+	futureExpiry := time.Now().Add(10 * time.Minute)
+	pastExpiry := time.Now().Add(-1 * time.Minute)
+
+	tests := []struct {
+		name                      string
+		expiresOn                 *time.Time
+		refreshedResult           bool
+		refreshErr                error
+		validatorResultOnNotRef   bool
+		wantErrSubstr             string
+		wantCleared               bool
+		wantValidated             bool
+		wantRefreshedAtValidation bool
+		wantFinalRefreshed        bool
+	}{
+		{
+			name:                      "non-fatal refresh error with unexpired session sets Refreshed for OIDC ValidateSession",
+			expiresOn:                 &futureExpiry,
+			refreshedResult:           false,
+			refreshErr:                context.DeadlineExceeded,
+			validatorResultOnNotRef:   false,
+			wantErrSubstr:             "",
+			wantCleared:               false,
+			wantValidated:             true,
+			wantRefreshedAtValidation: true,
+			wantFinalRefreshed:        false,
+		},
+		{
+			name:                      "non-fatal refresh error with expired session still fails expiration check",
+			expiresOn:                 &pastExpiry,
+			refreshedResult:           false,
+			refreshErr:                context.DeadlineExceeded,
+			validatorResultOnNotRef:   false,
+			wantErrSubstr:             "session is expired",
+			wantCleared:               false,
+			wantValidated:             false,
+			wantRefreshedAtValidation: false,
+			wantFinalRefreshed:        false,
+		},
+		{
+			name:                      "fatal refresh error clears session and does not mark Refreshed",
+			expiresOn:                 &futureExpiry,
+			refreshedResult:           false,
+			refreshErr:                errors.New(`oauth2: "invalid_grant"`),
+			validatorResultOnNotRef:   false,
+			wantErrSubstr:             "session invalidated due to fatal refresh error",
+			wantCleared:               true,
+			wantValidated:             false,
+			wantRefreshedAtValidation: false,
+			wantFinalRefreshed:        false,
+		},
+		{
+			name:                      "no refresh token (false, nil) leaves Refreshed false during validation",
+			expiresOn:                 &futureExpiry,
+			refreshedResult:           false,
+			refreshErr:                nil,
+			validatorResultOnNotRef:   true,
+			wantErrSubstr:             "",
+			wantCleared:               false,
+			wantValidated:             true,
+			wantRefreshedAtValidation: false,
+			wantFinalRefreshed:        false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session := &sessionsapi.SessionState{
+				User:         "alice",
+				Email:        "alice@example.com",
+				RefreshToken: "refresh-token",
+				CreatedAt:    &createdPast,
+				ExpiresOn:    tt.expiresOn,
+				Lock:         &testLock{},
+			}
+			storedCopy := *session
+
+			var clearCalled, validatedCalled, refreshedAtValidation bool
+			store := &fakeSessionStore{
+				LoadFunc: func(_ *http.Request) (*sessionsapi.SessionState, error) {
+					loaded := storedCopy
+					loaded.Lock = &testLock{}
+					return &loaded, nil
+				},
+				ClearFunc: func(_ http.ResponseWriter, _ *http.Request) error {
+					clearCalled = true
+					return nil
+				},
+			}
+
+			loader := &storedSessionLoader{
+				refreshPeriod: 1 * time.Minute,
+				store:         store,
+				sessionRefresher: func(_ context.Context, _ *sessionsapi.SessionState) (bool, error) {
+					return tt.refreshedResult, tt.refreshErr
+				},
+				sessionValidator: func(_ context.Context, ss *sessionsapi.SessionState) bool {
+					validatedCalled = true
+					refreshedAtValidation = ss.Refreshed
+					// Simulates OIDCProvider.ValidateSession: accepts refreshed sessions
+					// without re-verifying a potentially expired ID token.
+					if ss.Refreshed {
+						return true
+					}
+					return tt.validatorResultOnNotRef
+				},
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			err := loader.refreshSessionIfNeeded(httptest.NewRecorder(), req, session)
+
+			if tt.wantErrSubstr == "" {
+				if err != nil {
+					t.Fatalf("expected nil error, got %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tt.wantErrSubstr) {
+				t.Fatalf("expected error containing %q, got %v", tt.wantErrSubstr, err)
+			}
+
+			if clearCalled != tt.wantCleared {
+				t.Errorf("clearCalled = %v, want %v", clearCalled, tt.wantCleared)
+			}
+			if validatedCalled != tt.wantValidated {
+				t.Errorf("validatedCalled = %v, want %v", validatedCalled, tt.wantValidated)
+			}
+			if validatedCalled && refreshedAtValidation != tt.wantRefreshedAtValidation {
+				t.Errorf("Refreshed during ValidateSession = %v, want %v", refreshedAtValidation, tt.wantRefreshedAtValidation)
+			}
+			if session.Refreshed != tt.wantFinalRefreshed {
+				t.Errorf("session.Refreshed = %v, want %v", session.Refreshed, tt.wantFinalRefreshed)
 			}
 		})
 	}
