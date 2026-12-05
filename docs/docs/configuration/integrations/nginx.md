@@ -69,7 +69,7 @@ server {
 
     # if you enabled --cookie-refresh, this is needed for it to work with auth_request
     auth_request_set $auth_cookie $upstream_http_set_cookie;
-    add_header Set-Cookie $auth_cookie;
+    add_header Set-Cookie $auth_cookie always;
 
     # Large OIDC tokens can make the session cookie exceed the 4KB limit,
     # causing OAuth2 Proxy to split the cookie into multiple parts.
@@ -86,8 +86,8 @@ server {
 
     # Send both Set-Cookie headers now if there was a second part
     if ($auth_cookie_upstream_1) {
-        add_header Set-Cookie $auth_cookie_0;
-        add_header Set-Cookie $auth_cookie_1;
+        add_header Set-Cookie $auth_cookie_0 always;
+        add_header Set-Cookie $auth_cookie_1 always;
     }
 
     proxy_pass http://backend/;
@@ -101,6 +101,8 @@ server {
   }
 }
 ```
+
+The `always` parameter is required to forward `Set-Cookie` on authentication failure responses such as `401 Unauthorized`. Without it, Nginx can suppress the cookie-clearing header that OAuth2 Proxy sends when a session is invalid or cannot be refreshed.
 
 ### Multi-part session cookies
 
