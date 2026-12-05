@@ -5,14 +5,18 @@ import (
 	"context"
 	"crypto"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -29,10 +33,12 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/ip"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
 	internaloidc "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/providers/oidc"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests"
 	sessionscookie "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/cookie"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/upstream"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/validation"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/version"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/providers"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/stretchr/testify/assert"
@@ -2423,6 +2429,219 @@ func TestSignOutCallsBackendLogoutURL(t *testing.T) {
 	assert.Equal(t, http.StatusFound, rec.Code, "sign_out should redirect")
 	assert.Contains(t, receivedURL, "id_token_hint="+testIDToken,
 		"backend logout URL should have been called with id_token from session")
+}
+
+func TestOAuthProxyBackendLogoutTLS(t *testing.T) {
+	const testIDToken = "tls-id-token-67890"
+
+	writeServerCACert := func(t *testing.T, srv *httptest.Server) string {
+		t.Helper()
+		certPEM := pem.EncodeToMemory(&pem.Block{
+			Type:  "CERTIFICATE",
+			Bytes: srv.Certificate().Raw,
+		})
+		caFile := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(caFile, certPEM, 0o600))
+		return caFile
+	}
+
+	saveSessionCookie := func(t *testing.T, proxy *OAuthProxy) string {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, proxy.sessionStore.Save(rw, req, &sessions.SessionState{
+			Email:   "user@example.com",
+			IDToken: testIDToken,
+		}))
+		cookies := rw.Header().Values("Set-Cookie")
+		require.NotEmpty(t, cookies)
+		return cookies[0]
+	}
+
+	isolateRequestsTransport := func(t *testing.T) {
+		t.Helper()
+		origTransport := requests.DefaultTransport
+		origHTTPClient := requests.DefaultHTTPClient
+		isolatedTransport := http.DefaultTransport.(*http.Transport).Clone()
+		requests.DefaultTransport = isolatedTransport
+		requests.DefaultHTTPClient = &http.Client{Transport: isolatedTransport}
+		t.Cleanup(func() {
+			isolatedTransport.CloseIdleConnections()
+			requests.DefaultTransport = origTransport
+			requests.DefaultHTTPClient = origHTTPClient
+		})
+	}
+
+	t.Run("succeeds with private CA configured via provider caFiles", func(t *testing.T) {
+		isolateRequestsTransport(t)
+
+		receivedURLCh := make(chan string, 1)
+		backendLogoutServer := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			receivedURLCh <- req.URL.String()
+			rw.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(backendLogoutServer.Close)
+
+		caFile := writeServerCACert(t, backendLogoutServer)
+
+		opts := baseTestOptions()
+		opts.Providers[0].CAFiles = []string{caFile}
+		opts.Providers[0].UseSystemTrustStore = ptr.To(false)
+		opts.Providers[0].BackendLogoutURL = backendLogoutServer.URL + "/logout?id_token_hint={id_token}"
+		require.NoError(t, validation.Validate(opts))
+
+		proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+		require.NoError(t, err)
+
+		cookie := saveSessionCookie(t, proxy)
+		signOutReq := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out", nil)
+		signOutReq.Header.Set("Cookie", cookie)
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, signOutReq)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		select {
+		case gotURL := <-receivedURLCh:
+			assert.Equal(t, "/logout?id_token_hint="+testIDToken, gotURL)
+		default:
+			t.Fatal("expected TLS backend logout endpoint to be called using provider CA transport")
+		}
+	})
+
+	t.Run("uses DefaultHTTPClient user-agent with provider caFiles", func(t *testing.T) {
+		transport := requests.DefaultTransport.(*http.Transport)
+		transport.CloseIdleConnections()
+		origTLSConfig := transport.TLSClientConfig
+		t.Cleanup(func() {
+			transport.TLSClientConfig = origTLSConfig
+			transport.CloseIdleConnections()
+		})
+
+		receivedUACh := make(chan string, 1)
+		backendLogoutServer := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			receivedUACh <- req.Header.Get("User-Agent")
+			rw.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(backendLogoutServer.Close)
+
+		caFile := writeServerCACert(t, backendLogoutServer)
+
+		opts := baseTestOptions()
+		opts.Providers[0].CAFiles = []string{caFile}
+		opts.Providers[0].BackendLogoutURL = backendLogoutServer.URL + "/logout?id_token_hint={id_token}"
+		require.NoError(t, validation.Validate(opts))
+
+		proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+		require.NoError(t, err)
+
+		cookie := saveSessionCookie(t, proxy)
+		signOutReq := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out", nil)
+		signOutReq.Header.Set("Cookie", cookie)
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, signOutReq)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		select {
+		case gotUA := <-receivedUACh:
+			assert.Equal(t, "oauth2-proxy/"+version.VERSION, gotUA)
+		default:
+			t.Fatal("expected TLS backend logout endpoint to be called")
+		}
+	})
+
+	t.Run("fails TLS verification when private CA is not trusted", func(t *testing.T) {
+		isolateRequestsTransport(t)
+
+		var errBuf bytes.Buffer
+		logger.SetErrOutput(&errBuf)
+		t.Cleanup(func() {
+			logger.SetErrOutput(ginkgo.GinkgoWriter)
+		})
+
+		var called atomic.Bool
+		backendLogoutServer := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			called.Store(true)
+			rw.WriteHeader(http.StatusOK)
+		}))
+		backendLogoutServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+		t.Cleanup(backendLogoutServer.Close)
+
+		opts := baseTestOptions()
+		opts.Providers[0].BackendLogoutURL = backendLogoutServer.URL + "/logout?id_token_hint={id_token}"
+		require.NoError(t, validation.Validate(opts))
+
+		proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+		require.NoError(t, err)
+
+		cookie := saveSessionCookie(t, proxy)
+		signOutReq := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out", nil)
+		signOutReq.Header.Set("Cookie", cookie)
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, signOutReq)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.False(t, called.Load(), "untrusted TLS backend logout server must not be reached")
+	})
+
+	t.Run("propagates request context cancellation", func(t *testing.T) {
+		isolateRequestsTransport(t)
+
+		started := make(chan struct{})
+		serverCanceled := make(chan error, 1)
+		var preCancelHits atomic.Int32
+		var blockOnContext atomic.Bool
+
+		backendLogoutServer := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			if !blockOnContext.Load() {
+				preCancelHits.Add(1)
+				rw.WriteHeader(http.StatusOK)
+				return
+			}
+			close(started)
+			<-req.Context().Done()
+			serverCanceled <- req.Context().Err()
+		}))
+		t.Cleanup(backendLogoutServer.Close)
+
+		caFile := writeServerCACert(t, backendLogoutServer)
+
+		opts := baseTestOptions()
+		opts.Providers[0].CAFiles = []string{caFile}
+		opts.Providers[0].UseSystemTrustStore = ptr.To(false)
+		opts.Providers[0].BackendLogoutURL = backendLogoutServer.URL + "/logout?id_token_hint={id_token}"
+		require.NoError(t, validation.Validate(opts))
+
+		proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+		require.NoError(t, err)
+		cookie := saveSessionCookie(t, proxy)
+
+		// 1) Already-canceled context should not send outbound request
+		preCtx, preCancel := context.WithCancel(context.Background())
+		preCancel()
+		preReq := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out", nil).WithContext(preCtx)
+		preReq.Header.Set("Cookie", cookie)
+		preRec := httptest.NewRecorder()
+		proxy.ServeHTTP(preRec, preReq)
+
+		assert.Equal(t, http.StatusFound, preRec.Code)
+		assert.Zero(t, preCancelHits.Load(), "canceled request context should prevent backend logout request")
+
+		// 2) In-flight cancellation aborts active backend logout request
+		blockOnContext.Store(true)
+		inFlightCtx, inFlightCancel := context.WithCancel(context.Background())
+		go func() {
+			<-started
+			inFlightCancel()
+		}()
+
+		inFlightReq := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out", nil).WithContext(inFlightCtx)
+		inFlightReq.Header.Set("Cookie", cookie)
+		inFlightRec := httptest.NewRecorder()
+		proxy.ServeHTTP(inFlightRec, inFlightReq)
+
+		assert.Equal(t, http.StatusFound, inFlightRec.Code)
+		assert.ErrorIs(t, <-serverCanceled, context.Canceled)
+	})
 }
 
 func baseTestOptions() *options.Options {

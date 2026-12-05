@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3621](https://github.com/oauth2-proxy/oauth2-proxy/issues/3621) Backend logout now reuses the configured provider transport so private CA certificates are honored (@37chengshan)
+
 # V7.15.6
 
 ## Release Highlights
