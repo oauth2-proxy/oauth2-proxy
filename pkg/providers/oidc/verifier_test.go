@@ -4,8 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
@@ -248,4 +253,101 @@ func createToken(payload []byte) (*jwtToken, error) {
 		PublicKey:  publicWebKey,
 		Token:      data,
 	}, nil
+}
+
+var _ = Describe("Verify with several bearer issuers", func() {
+	ctx := context.Background()
+
+	// newIssuer serves a JWKS with one key and counts how often it is fetched.
+	newIssuer := func(issuerURL, keyID string) (IDTokenVerifier, *rsa.PrivateKey, *int32) {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).ToNot(HaveOccurred())
+
+		var fetches int32
+		server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			atomic.AddInt32(&fetches, 1)
+			_ = json.NewEncoder(rw).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+				{Key: key.Public(), KeyID: keyID, Algorithm: string(jose.RS256), Use: "sig"},
+			}})
+		}))
+		DeferCleanup(server.Close)
+
+		pv, err := NewProviderVerifier(ctx, ProviderVerifierOptions{
+			AudienceClaims: []string{"aud"},
+			ClientID:       "client",
+			IssuerURL:      issuerURL,
+			JWKsURL:        server.URL,
+			SkipDiscovery:  true,
+		})
+		Expect(err).ToNot(HaveOccurred())
+		return pv.Verifier(), key, &fetches
+	}
+
+	sign := func(key *rsa.PrivateKey, keyID, issuer string) string {
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: keyID}}, nil)
+		Expect(err).ToNot(HaveOccurred())
+		claims, err := json.Marshal(map[string]interface{}{
+			"iss": issuer,
+			"aud": "client",
+			"sub": "user",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		Expect(err).ToNot(HaveOccurred())
+		jws, err := signer.Sign(claims)
+		Expect(err).ToNot(HaveOccurred())
+		raw, err := jws.CompactSerialize()
+		Expect(err).ToNot(HaveOccurred())
+		return raw
+	}
+
+	It("does not fetch another issuer's JWKS for a token it did not issue", func() {
+		first, _, firstFetches := newIssuer("https://first.example.com", "first")
+		second, secondKey, secondFetches := newIssuer("https://second.example.com", "second")
+		token := sign(secondKey, "second", "https://second.example.com")
+
+		for i := 0; i < 10; i++ {
+			_, err := first.Verify(ctx, token)
+			Expect(err).To(MatchError(ContainSubstring("id token issued by a different provider")))
+
+			_, err = second.Verify(ctx, token)
+			Expect(err).ToNot(HaveOccurred())
+		}
+
+		Expect(atomic.LoadInt32(firstFetches)).To(BeZero())
+		Expect(atomic.LoadInt32(secondFetches)).To(Equal(int32(1)))
+	})
+
+	It("still fetches the JWKS for its own issuer when the key ID is new", func() {
+		verifier, _, fetches := newIssuer("https://first.example.com", "first")
+		otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).ToNot(HaveOccurred())
+		token := sign(otherKey, "rotated", "https://first.example.com")
+
+		_, err = verifier.Verify(ctx, token)
+		Expect(err).To(HaveOccurred())
+		Expect(atomic.LoadInt32(fetches)).To(Equal(int32(1)))
+	})
+})
+
+var _ = DescribeTable("checkUnverifiedIssuer",
+	func(options IDTokenVerificationOptions, rawToken string, expectError bool) {
+		v := &idTokenVerifier{verificationOptions: options}
+		err := v.checkUnverifiedIssuer(rawToken)
+		if expectError {
+			Expect(err).To(HaveOccurred())
+		} else {
+			Expect(err).ToNot(HaveOccurred())
+		}
+	},
+	Entry("matching issuer", IDTokenVerificationOptions{IssuerURL: "https://foo"}, unsignedToken(`{"iss":"https://foo"}`), false),
+	Entry("different issuer", IDTokenVerificationOptions{IssuerURL: "https://foo"}, unsignedToken(`{"iss":"https://bar"}`), true),
+	Entry("google without scheme", IDTokenVerificationOptions{IssuerURL: "https://accounts.google.com"}, unsignedToken(`{"iss":"accounts.google.com"}`), false),
+	Entry("issuer check skipped", IDTokenVerificationOptions{IssuerURL: "https://foo", SkipIssuerCheck: true}, unsignedToken(`{"iss":"https://bar"}`), false),
+	Entry("no issuer configured", IDTokenVerificationOptions{}, unsignedToken(`{"iss":"https://bar"}`), false),
+	Entry("not a JWT is left to go-oidc", IDTokenVerificationOptions{IssuerURL: "https://foo"}, "not-a-jwt", false),
+	Entry("bad payload is left to go-oidc", IDTokenVerificationOptions{IssuerURL: "https://foo"}, "a.!!!.c", false),
+)
+
+func unsignedToken(claims string) string {
+	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".sig"
 }

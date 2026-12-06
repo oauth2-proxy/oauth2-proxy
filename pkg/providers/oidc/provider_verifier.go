@@ -83,9 +83,11 @@ func (p ProviderVerifierOptions) validate() error {
 // toVerificationOptions returns an IDTokenVerificationOptions based on the configured options.
 func (p ProviderVerifierOptions) toVerificationOptions() IDTokenVerificationOptions {
 	return IDTokenVerificationOptions{
-		AudienceClaims: p.AudienceClaims,
-		ClientID:       p.ClientID,
-		ExtraAudiences: p.ExtraAudiences,
+		AudienceClaims:  p.AudienceClaims,
+		ClientID:        p.ClientID,
+		ExtraAudiences:  p.ExtraAudiences,
+		IssuerURL:       p.IssuerURL,
+		SkipIssuerCheck: p.SkipIssuerVerification,
 	}
 }
 

@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3631](https://github.com/oauth2-proxy/oauth2-proxy/pull/3631) fix: stop fetching the JWKS of every earlier bearer issuer on each request with `--extra-jwt-issuers` (fixes [#2649](https://github.com/oauth2-proxy/oauth2-proxy/issues/2649)) (@no-hup)
+
 # V7.15.6
 
 ## Release Highlights
