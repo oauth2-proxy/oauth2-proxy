@@ -2,9 +2,12 @@ package oidc
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
@@ -30,6 +33,12 @@ type IDTokenVerificationOptions struct {
 	AudienceClaims []string
 	ClientID       string
 	ExtraAudiences []string
+
+	// IssuerURL and SkipIssuerCheck let Verify reject a token from another
+	// issuer before the signature check, which would otherwise fetch this
+	// issuer's JWKS for a key ID it never has.
+	IssuerURL       string
+	SkipIssuerCheck bool
 }
 
 // NewVerifier constructs a new idTokenVerifier
@@ -48,6 +57,10 @@ func NewVerifier(iv *oidc.IDTokenVerifier, vo IDTokenVerificationOptions) IDToke
 
 // Verify verifies incoming ID Token
 func (v *idTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*oidc.IDToken, error) {
+	if err := v.checkUnverifiedIssuer(rawIDToken); err != nil {
+		return nil, fmt.Errorf("failed to verify token: %v", err)
+	}
+
 	token, err := v.verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify token: %v", err)
@@ -63,6 +76,41 @@ func (v *idTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*oidc.
 	}
 
 	return token, err
+}
+
+// checkUnverifiedIssuer rejects a token whose iss claim names a different
+// issuer. go-oidc checks the signature before the issuer, and a key ID it has
+// not cached makes it fetch the JWKS again, so with several bearer verifiers a
+// token for one issuer made every verifier ahead of it fetch its JWKS on every
+// request. The full issuer check still runs in go-oidc; a token that can't be
+// parsed here is left to it.
+func (v *idTokenVerifier) checkUnverifiedIssuer(rawIDToken string) error {
+	expected := v.verificationOptions.IssuerURL
+	if expected == "" || v.verificationOptions.SkipIssuerCheck {
+		return nil
+	}
+
+	parts := strings.Split(rawIDToken, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil
+	}
+	var claims struct {
+		Issuer string `json:"iss"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil
+	}
+
+	// Same exception as go-oidc: Google sometimes omits the scheme.
+	if claims.Issuer == expected ||
+		(expected == "https://accounts.google.com" && claims.Issuer == "accounts.google.com") {
+		return nil
+	}
+	return fmt.Errorf("oidc: id token issued by a different provider, expected %q got %q", expected, claims.Issuer)
 }
 
 func (v *idTokenVerifier) verifyAudience(token *oidc.IDToken, claims map[string]interface{}) (bool, error) {
