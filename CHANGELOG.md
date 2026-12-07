@@ -8,7 +8,7 @@
 
 ## Changes since v7.15.6
 
-- [#XXXX](https://github.com/oauth2-proxy/oauth2-proxy/pull/XXXX) fix: keep session cookie when the session store is unavailable (@arnfred)
+- [#3633](https://github.com/oauth2-proxy/oauth2-proxy/pull/3633) fix: keep session cookie when the session store is unavailable (@arnfred)
 
 # V7.15.6
 
