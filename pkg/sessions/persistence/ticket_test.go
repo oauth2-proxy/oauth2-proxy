@@ -129,7 +129,7 @@ var _ = Describe("Session Ticket Tests", func() {
 					return &sessions.NoOpLock{}
 				})
 			Expect(data).To(BeNil())
-			Expect(err).To(MatchError(errors.New("failed to load the session state with the ticket: load error")))
+			Expect(err).To(MatchError("failed to load the session state with the ticket: load error"))
 		})
 	})
 

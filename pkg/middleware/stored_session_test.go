@@ -852,3 +852,94 @@ func TestIsFatalRefreshError(t *testing.T) {
 		})
 	}
 }
+
+// TestIsStoreUnavailableError tests the isStoreUnavailableError function to
+// ensure it only matches errors from a session store that could not be reached.
+func TestIsStoreUnavailableError(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		expected bool
+	}{
+		{
+			name:     "nil error",
+			err:      nil,
+			expected: false,
+		},
+		{
+			name:     "store unreachable",
+			err:      fmt.Errorf("failed to load the session state with the ticket: error loading redis session: %w: %w", sessionsapi.ErrStoreUnavailable, errors.New("dial tcp: connect: connection refused")),
+			expected: true,
+		},
+		{
+			name:     "session does not exist - not unavailable",
+			err:      fmt.Errorf("failed to load the session state with the ticket: session does not exist"),
+			expected: false,
+		},
+		{
+			name:     "invalid cookie - not unavailable",
+			err:      fmt.Errorf("session ticket cookie failed validation"),
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := isStoreUnavailableError(tt.err)
+			if result != tt.expected {
+				t.Errorf("isStoreUnavailableError(%v) = %v, want %v", tt.err, result, tt.expected)
+			}
+		})
+	}
+}
+
+// TestStoredSessionLoaderKeepsCookieWhenStoreUnavailable ensures the session
+// cookie is not cleared when the session store cannot be reached.
+func TestStoredSessionLoaderKeepsCookieWhenStoreUnavailable(t *testing.T) {
+	tests := []struct {
+		name          string
+		loadErr       error
+		expectCleared bool
+	}{
+		{
+			name:          "store unavailable",
+			loadErr:       fmt.Errorf("error loading redis session: %w", sessionsapi.ErrStoreUnavailable),
+			expectCleared: false,
+		},
+		{
+			name:          "session does not exist",
+			loadErr:       errors.New("session does not exist"),
+			expectCleared: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleared := false
+			store := &fakeSessionStore{
+				LoadFunc: func(*http.Request) (*sessionsapi.SessionState, error) {
+					return nil, tt.loadErr
+				},
+				ClearFunc: func(http.ResponseWriter, *http.Request) error {
+					cleared = true
+					return nil
+				},
+			}
+
+			req := httptest.NewRequest("", "/", nil)
+			req = middlewareapi.AddRequestScope(req, &middlewareapi.RequestScope{})
+			var gotSession *sessionsapi.SessionState
+			handler := NewStoredSessionLoader(&StoredSessionLoaderOptions{SessionStore: store})(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				gotSession = middlewareapi.GetRequestScope(r).Session
+			}))
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			if cleared != tt.expectCleared {
+				t.Errorf("session cleared = %v, want %v", cleared, tt.expectCleared)
+			}
+			if gotSession != nil {
+				t.Errorf("session = %v, want nil", gotSession)
+			}
+		})
+	}
+}
