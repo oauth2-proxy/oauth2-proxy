@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -319,6 +321,29 @@ var _ = Describe("Redis SessionStore Tests", func() {
 			Expect(err.Error()).To(Equal("unable to parse redis urls: no redis urls provided"))
 			Expect(addrs).To(BeNil())
 			Expect(opts).To(BeNil())
+		})
+	})
+	Describe("Load errors", func() {
+		It("does not mark a missing session as store unavailable", func() {
+			mr, err := miniredis.Run()
+			Expect(err).ToNot(HaveOccurred())
+			defer mr.Close()
+			store := &SessionStore{Client: newClient(redis.NewClient(&redis.Options{Addr: mr.Addr()}))}
+
+			_, err = store.Load(context.Background(), "missing")
+			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(sessionsapi.ErrStoreUnavailable))
+		})
+
+		It("marks an unreachable redis as store unavailable", func() {
+			mr, err := miniredis.Run()
+			Expect(err).ToNot(HaveOccurred())
+			addr := mr.Addr()
+			mr.Close()
+			store := &SessionStore{Client: newClient(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1}))}
+
+			_, err = store.Load(context.Background(), "any")
+			Expect(err).To(MatchError(sessionsapi.ErrStoreUnavailable))
 		})
 	})
 })

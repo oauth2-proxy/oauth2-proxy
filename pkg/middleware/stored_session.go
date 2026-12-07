@@ -59,6 +59,14 @@ func isFatalRefreshError(err error) bool {
 	return false
 }
 
+// isStoreUnavailableError checks if a session load error means the session
+// store could not be reached.
+// The session may still be valid, so the cookie must not be cleared: once the
+// store is back, the same cookie loads the session again.
+func isStoreUnavailableError(err error) bool {
+	return errors.Is(err, sessionsapi.ErrStoreUnavailable)
+}
+
 // StoredSessionLoaderOptions contains all of the requirements to construct
 // a stored session loader.
 // All options must be provided.
@@ -116,7 +124,10 @@ func (s *storedSessionLoader) loadSession(next http.Handler) http.Handler {
 		}
 
 		session, err := s.getValidatedSession(rw, req)
-		if err != nil && !errors.Is(err, http.ErrNoCookie) {
+		if isStoreUnavailableError(err) {
+			// Keep the cookie so the session is usable again once the store is back
+			logger.Errorf("Error loading cookied session: %v, keeping session cookie", err)
+		} else if err != nil && !errors.Is(err, http.ErrNoCookie) {
 			// In the case when there was an error loading the session,
 			// we should clear the session
 			logger.Errorf("Error loading cookied session: %v, removing session", err)

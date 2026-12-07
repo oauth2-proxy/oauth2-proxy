@@ -18,6 +18,10 @@ type SessionStore interface {
 var ErrLockNotObtained = errors.New("lock: not obtained")
 var ErrNotLocked = errors.New("tried to release not existing lock")
 
+// ErrStoreUnavailable is returned when the session store could not be reached.
+// It does not mean the session is missing or invalid.
+var ErrStoreUnavailable = errors.New("session store unavailable")
+
 // Lock is an interface for controlling session locks
 type Lock interface {
 	// Obtain obtains the lock on the distributed
