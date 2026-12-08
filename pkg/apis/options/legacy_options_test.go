@@ -1,6 +1,8 @@
 package options
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/testutil"
@@ -932,6 +934,24 @@ var _ = Describe("Legacy Options", func() {
 	})
 
 	Context("Legacy Providers", func() {
+		DescribeTable("loads and converts a Bitbucket workspace",
+			func(config string, args []string) {
+				configPath := filepath.Join(GinkgoT().TempDir(), "oauth2-proxy.cfg")
+				Expect(os.WriteFile(configPath, []byte(config), 0600)).To(Succeed())
+
+				flags := NewLegacyFlagSet()
+				Expect(flags.Parse(args)).To(Succeed())
+				legacyOpts := NewLegacyOptions()
+				Expect(Load(configPath, flags, legacyOpts)).To(Succeed())
+
+				opts, err := legacyOpts.ToOptions()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(opts.Providers[0].BitbucketConfig.Workspace).To(Equal("myworkspace"))
+			},
+			Entry("from config", "provider=\"bitbucket\"\nbitbucket_workspace=\"myworkspace\"\n", nil),
+			Entry("from flags", "", []string{"--provider=bitbucket", "--bitbucket-workspace=myworkspace"}),
+		)
+
 		type convertProvidersTableInput struct {
 			legacyProvider    LegacyProvider
 			expectedProviders Providers
