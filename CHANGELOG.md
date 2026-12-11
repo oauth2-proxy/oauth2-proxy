@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#XXXX](https://github.com/oauth2-proxy/oauth2-proxy/pull/XXXX) fix: surface Entra ID token endpoint errors with federated token auth (@NilsIrl)
+
 # V7.15.6
 
 ## Release Highlights
