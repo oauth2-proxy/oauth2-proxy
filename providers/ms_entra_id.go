@@ -322,12 +322,14 @@ func (p *MicrosoftEntraIDProvider) fetchToken(ctx context.Context, params url.Va
 	var token *oauth2.Token
 	var rawResponse interface{}
 
-	body := resp.Body()
-	if err := json.Unmarshal(body, &rawResponse); err != nil {
-		return nil, fmt.Errorf("unable to unmarshal raw response body: %w", err)
+	// UnmarshalInto returns an error if the request failed or the status is
+	// not 200, so an error response (e.g. invalid_grant) is not mistaken for
+	// an empty token.
+	if err := resp.UnmarshalInto(&rawResponse); err != nil {
+		return nil, err
 	}
 
-	if err := json.Unmarshal(body, &token); err != nil {
+	if err := json.Unmarshal(resp.Body(), &token); err != nil {
 		return nil, fmt.Errorf("unable to unmarshal token response body: %w", err)
 	}
 

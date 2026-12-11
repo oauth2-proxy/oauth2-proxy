@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	"github.com/stretchr/testify/assert"
 
@@ -239,6 +242,104 @@ func TestAzureEntraOIDCProviderValidateSessionTenantFromTidClaim(t *testing.T) {
 			assert.Equal(t, tc.valid, provider.ValidateSession(context.Background(), session))
 		})
 	}
+}
+
+func TestAzureEntraOIDCProviderRefreshSessionFederatedTokenError(t *testing.T) {
+	testCases := []struct {
+		name        string
+		statusCode  int
+		body        string
+		errContains string
+	}{
+		{
+			name:        "refresh token revoked",
+			statusCode:  http.StatusBadRequest,
+			body:        `{"error":"invalid_grant","error_description":"The refresh token has been revoked."}`,
+			errContains: "invalid_grant",
+		},
+		{
+			name:        "client assertion rejected",
+			statusCode:  http.StatusUnauthorized,
+			body:        `{"error":"invalid_client","error_description":"The client assertion is invalid."}`,
+			errContains: "invalid_client",
+		},
+		{
+			name:        "throttled",
+			statusCode:  http.StatusTooManyRequests,
+			body:        `{"error":"temporarily_unavailable"}`,
+			errContains: "429",
+		},
+		{
+			name:        "service unavailable",
+			statusCode:  http.StatusServiceUnavailable,
+			body:        `{"error":"temporarily_unavailable"}`,
+			errContains: "503",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := newFederatedTokenEntraIDProvider(t, tc.statusCode, tc.body)
+
+			session := &sessions.SessionState{
+				AccessToken:  "old-access-token",
+				IDToken:      "old-id-token",
+				RefreshToken: "old-refresh-token",
+			}
+
+			refreshed, err := provider.RefreshSession(context.Background(), session)
+			assert.ErrorContains(t, err, tc.errContains)
+			assert.False(t, refreshed)
+
+			// A failed refresh must leave the session as it was, so that a
+			// transient error doesn't discard the refresh token.
+			assert.Equal(t, "old-access-token", session.AccessToken)
+			assert.Equal(t, "old-id-token", session.IDToken)
+			assert.Equal(t, "old-refresh-token", session.RefreshToken)
+		})
+	}
+}
+
+func TestAzureEntraOIDCProviderRedeemFederatedTokenError(t *testing.T) {
+	provider := newFederatedTokenEntraIDProvider(t, http.StatusUnauthorized,
+		`{"error":"invalid_client","error_description":"The client assertion is invalid."}`)
+
+	session, err := provider.Redeem(context.Background(), "https://example.com/oauth2/callback", "code1234", "")
+	assert.ErrorContains(t, err, "invalid_client")
+	assert.Nil(t, session)
+}
+
+// newFederatedTokenEntraIDProvider creates a provider that uses federated token
+// authentication against a mock token endpoint, which answers every request
+// with the given status code and body.
+func newFederatedTokenEntraIDProvider(t *testing.T, statusCode int, body string) *MicrosoftEntraIDProvider {
+	t.Helper()
+
+	federatedTokenFile := filepath.Join(t.TempDir(), "federated-token")
+	assert.NoError(t, os.WriteFile(federatedTokenFile, []byte("federated-token"), 0600))
+	t.Setenv("AZURE_FEDERATED_TOKEN_FILE", federatedTokenFile)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, r.ParseForm())
+		assert.Equal(t, "federated-token", r.PostForm.Get("client_assertion"))
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(statusCode)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+
+	redeemURL, err := url.Parse(server.URL)
+	assert.NoError(t, err)
+
+	return NewMicrosoftEntraIDProvider(
+		&ProviderData{RedeemURL: redeemURL},
+		options.Provider{
+			MicrosoftEntraIDConfig: options.MicrosoftEntraIDOptions{
+				FederatedTokenAuth: ptr.To(true),
+			},
+		},
+	)
 }
 
 func mockGraphAPI(noGroupMemberPermissions bool) *httptest.Server {
