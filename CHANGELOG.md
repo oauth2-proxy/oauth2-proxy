@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3635](https://github.com/oauth2-proxy/oauth2-proxy/pull/3635) fix(entra): mark federated token refreshes as refreshed @no-hup
+
 # V7.15.6
 
 ## Release Highlights
