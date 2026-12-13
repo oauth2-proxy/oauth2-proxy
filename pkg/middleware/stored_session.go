@@ -263,6 +263,14 @@ func (s *storedSessionLoader) refreshSession(rw http.ResponseWriter, req *http.R
 		refreshed = true
 	}
 
+	// Providers return (false, nil) when the session has no refresh token, so
+	// there is nothing to redeem and the session will never be refreshed. Reset
+	// the refresh timer as above, otherwise every request past the refresh
+	// period would take the session lock and validate the session again.
+	if !refreshed && session.RefreshToken == "" {
+		refreshed = true
+	}
+
 	// Session not refreshed, nothing to persist.
 	if !refreshed {
 		logger.Printf("Session not refreshed - User: %s; no refresh token available or provider returned false", session.User)
