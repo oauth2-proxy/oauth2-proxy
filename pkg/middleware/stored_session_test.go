@@ -102,7 +102,7 @@ var _ = Describe("Stored Session Suite", func() {
 			case refresh:
 				ss.RefreshToken = refreshed
 				return true, nil
-			case noRefresh:
+			case noRefresh, "":
 				return false, nil
 			default:
 				return false, errors.New("error refreshing session")
@@ -122,6 +122,12 @@ var _ = Describe("Stored Session Suite", func() {
 						CreatedAt:    &createdPast,
 						ExpiresOn:    &createdFuture,
 						Clock:        clock,
+					}, nil
+				case "_oauth2_proxy=NoTokenSession":
+					return &sessionsapi.SessionState{
+						CreatedAt: &createdPast,
+						ExpiresOn: &createdFuture,
+						Clock:     clock,
 					}, nil
 				case "_oauth2_proxy=InvalidNoRefreshSession":
 					return &sessionsapi.SessionState{
@@ -253,6 +259,21 @@ var _ = Describe("Stored Session Suite", func() {
 					CreatedAt:    &createdPast,
 					ExpiresOn:    &createdFuture,
 					Lock:         &sessionsapi.NoOpLock{},
+				},
+				store:           defaultSessionStore,
+				refreshPeriod:   1 * time.Minute,
+				refreshSession:  defaultRefreshFunc,
+				validateSession: defaultValidateFunc,
+			}),
+			Entry("with a session that has no refresh token", storedSessionLoaderTableInput{
+				requestHeaders: http.Header{
+					"Cookie": []string{"_oauth2_proxy=NoTokenSession"},
+				},
+				existingSession: nil,
+				expectedSession: &sessionsapi.SessionState{
+					CreatedAt: &now,
+					ExpiresOn: &createdFuture,
+					Lock:      &sessionsapi.NoOpLock{},
 				},
 				store:           defaultSessionStore,
 				refreshPeriod:   1 * time.Minute,
@@ -449,6 +470,7 @@ var _ = Describe("Stored Session Suite", func() {
 			expectedErr              error
 			expectRefreshed          bool
 			expectValidated          bool
+			expectCreatedAtReset     bool
 			expectedLockObtained     bool
 		}
 
@@ -487,7 +509,7 @@ var _ = Describe("Stored Session Suite", func() {
 						switch ss.RefreshToken {
 						case refresh:
 							return true, nil
-						case noRefresh:
+						case noRefresh, "":
 							return false, nil
 						case notImplemented:
 							return false, providers.ErrNotImplemented
@@ -510,6 +532,10 @@ var _ = Describe("Stored Session Suite", func() {
 				}
 				Expect(refreshed).To(Equal(in.expectRefreshed))
 				Expect(validated).To(Equal(in.expectValidated))
+				if in.expectCreatedAtReset {
+					Expect(in.session.CreatedAt).ToNot(BeNil())
+					Expect(in.session.CreatedAt.After(createdPast)).To(BeTrue(), "Expected the refresh timer to be reset")
+				}
 				testLock, ok := in.session.Lock.(*testLock)
 				Expect(ok).To(Equal(true))
 
@@ -606,6 +632,19 @@ var _ = Describe("Stored Session Suite", func() {
 				expectedErr:          nil,
 				expectRefreshed:      true,
 				expectValidated:      true,
+				expectedLockObtained: true,
+			}),
+			Entry("when the session has no refresh token", refreshSessionIfNeededTableInput{
+				refreshPeriod: 1 * time.Minute,
+				session: &sessionsapi.SessionState{
+					CreatedAt: &createdPast,
+					ExpiresOn: &createdFuture,
+					Lock:      &testLock{},
+				},
+				expectedErr:          nil,
+				expectRefreshed:      true,
+				expectValidated:      true,
+				expectCreatedAtReset: true,
 				expectedLockObtained: true,
 			}),
 			Entry("when the provider doesn't implement refresh", refreshSessionIfNeededTableInput{
