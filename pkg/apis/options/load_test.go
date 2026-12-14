@@ -348,6 +348,17 @@ var _ = Describe("Load", func() {
 				input:          &LegacyOptions{},
 				expectedOutput: legacyOptionsWithNilProvider,
 			}),
+			Entry("with the google bool flags given without a value", &testOptionsTableInput{
+				flagSet: NewLegacyFlagSet,
+				args:    []string{"--google-use-application-default-credentials", "--google-use-organization-id"},
+				input:   &LegacyOptions{},
+				expectedOutput: func() *LegacyOptions {
+					o := *legacyOptionsWithNilProvider
+					o.LegacyProvider.GoogleUseApplicationDefaultCredentials = true
+					o.LegacyProvider.GoogleUseOrganizationID = true
+					return &o
+				}(),
+			}),
 		)
 	})
 })
