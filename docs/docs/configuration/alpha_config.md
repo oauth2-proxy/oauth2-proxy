@@ -178,6 +178,10 @@ objects therefore produces multiple header values containing one JSON object eac
 single JSON array. HTTP libraries and intermediaries may expose repeated values as a
 comma-joined string, so consumers should retrieve and parse each header value separately.
 
+To append a suffix, set `claimSource.format` to a Go text/template such as
+`'{{ .Value }}@example.com'`. `.Value` is the current non-empty claim value.
+Empty results and execution errors are skipped.
+
 **Request option:** `preserveRequestValue: true` retains existing header values
 
 **Incompatibility:** Remove legacy flags `pass-user-headers`, `set-xauthrequest`
@@ -354,6 +358,7 @@ ClaimSource allows loading a header value from a claim within the session
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
+| `format` | _string_ | Format is a Go text/template evaluated for each non-empty claim value.<br/>The current claim value is available as .Value. |
 | `claim` | _string_ | Claim is the name of the claim in the session that the value should be<br/>loaded from. Available claims: `access_token` `id_token` `created_at`<br/>`expires_on` `refresh_token` `email` `user` `groups` `preferred_username`. |
 | `prefix` | _string_ | Prefix is an optional prefix that will be prepended to the value of the<br/>claim if it is non-empty. |
 | `basicAuthPassword` | _[SecretSource](#secretsource)_ | BasicAuthPassword converts this claim into a basic auth header.<br/>Note the value of claim will become the basic auth username and the<br/>basicAuthPassword will be used as the password value. |
@@ -422,6 +427,7 @@ make up the header value
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
+| `format` | _string_ | Format is a Go text/template evaluated for each non-empty claim value.<br/>The current claim value is available as .Value. |
 | `value` | _[]byte_ | Value expects a base64 encoded string value. |
 | `fromEnv` | _string_ | FromEnv expects the name of an environment variable. |
 | `fromFile` | _string_ | FromFile expects a path to a file containing the secret value. |

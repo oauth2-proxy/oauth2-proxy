@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"strings"
+	"text/template"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/util"
@@ -79,6 +81,23 @@ func newSecretInjector(name string, source *options.SecretSource) (valueInjector
 
 func newClaimInjector(name string, source *options.ClaimSource) (valueInjector, error) {
 	switch {
+	case source.Format != "":
+		tmpl, err := template.New("").Parse(source.Format)
+		if err != nil {
+			return nil, err
+		}
+		return newInjectorFunc(func(header http.Header, session *sessionsapi.SessionState) {
+			claimValues := session.GetClaim(source.Claim)
+			for _, claim := range claimValues {
+				if claim == "" {
+					continue
+				}
+				var out strings.Builder
+				if err := tmpl.Execute(&out, struct{ Value string }{claim}); err == nil && out.Len() > 0 {
+					header.Add(name, out.String())
+				}
+			}
+		}), nil
 	case source.BasicAuthPassword != nil:
 		password, err := util.GetSecretValue(source.BasicAuthPassword)
 		if err != nil {

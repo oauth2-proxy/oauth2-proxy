@@ -2,6 +2,7 @@ package validation
 
 import (
 	"fmt"
+	"text/template"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 )
@@ -55,6 +56,12 @@ func validateHeaderValueClaimSource(claim options.ClaimSource) []string {
 
 	if claim.Claim == "" {
 		msgs = append(msgs, "claim should not be empty")
+	}
+
+	if claim.Format != "" {
+		if _, err := template.New("").Parse(claim.Format); err != nil {
+			msgs = append(msgs, prefixValues("invalid format: ", err.Error())...)
+		}
 	}
 
 	if claim.BasicAuthPassword != nil {

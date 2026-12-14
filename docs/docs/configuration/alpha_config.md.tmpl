@@ -178,6 +178,10 @@ objects therefore produces multiple header values containing one JSON object eac
 single JSON array. HTTP libraries and intermediaries may expose repeated values as a
 comma-joined string, so consumers should retrieve and parse each header value separately.
 
+To append a suffix, set `claimSource.format` to a Go text/template such as
+`'{{ .Value }}@example.com'`. `.Value` is the current non-empty claim value.
+Empty results and execution errors are skipped.
+
 **Request option:** `preserveRequestValue: true` retains existing header values
 
 **Incompatibility:** Remove legacy flags `pass-user-headers`, `set-xauthrequest`

@@ -57,6 +57,10 @@ type ClaimSource struct {
 	// claim if it is non-empty.
 	Prefix string `yaml:"prefix,omitempty"`
 
+	// Format is a Go text/template evaluated for each non-empty claim value.
+	// The current claim value is available as .Value.
+	Format string `yaml:"format,omitempty"`
+
 	// BasicAuthPassword converts this claim into a basic auth header.
 	// Note the value of claim will become the basic auth username and the
 	// basicAuthPassword will be used as the password value.
