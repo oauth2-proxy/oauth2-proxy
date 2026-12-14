@@ -141,6 +141,24 @@ var _ = Describe("Injector Suite", func() {
 				},
 				expectedErr: nil,
 			}),
+			Entry("with a format suffix on each non-empty claim value", newInjectorTableInput{
+				headers: []options.Header{
+					{
+						Name: "Claim",
+						Values: []options.HeaderValue{
+							{
+								ClaimSource: &options.ClaimSource{
+									Claim:  "groups",
+									Format: "{{ .Value }}@example.com",
+								},
+							},
+						},
+					},
+				},
+				initialHeaders:  http.Header{},
+				session:         &sessionsapi.SessionState{Groups: []string{"bar", "", "baz"}},
+				expectedHeaders: http.Header{"Claim": []string{"bar@example.com", "baz@example.com"}},
+			}),
 			Entry("with a prefixed claim valued header", newInjectorTableInput{
 				headers: []options.Header{
 					{

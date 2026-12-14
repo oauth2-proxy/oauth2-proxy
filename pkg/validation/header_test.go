@@ -50,6 +50,18 @@ var _ = Describe("Headers", func() {
 		},
 	}
 
+	validHeader4 := options.Header{
+		Name: "X-Email",
+		Values: []options.HeaderValue{
+			{
+				ClaimSource: &options.ClaimSource{
+					Claim:  "user",
+					Format: "{{ .Value }}@example.com",
+				},
+			},
+		},
+	}
+
 	DescribeTable("validateHeaders",
 		func(in validateHeaderTableInput) {
 			Expect(validateHeaders(in.headers)).To(ConsistOf(in.expectedMsgs))
@@ -64,6 +76,10 @@ var _ = Describe("Headers", func() {
 				validHeader2,
 				validHeader3,
 			},
+			expectedMsgs: []string{},
+		}),
+		Entry("with a valid claim format", validateHeaderTableInput{
+			headers:      []options.Header{validHeader4},
 			expectedMsgs: []string{},
 		}),
 		Entry("with multiple headers with the same name", validateHeaderTableInput{
@@ -157,6 +173,24 @@ var _ = Describe("Headers", func() {
 			},
 			expectedMsgs: []string{
 				"invalid header \"With-Invalid-Basic-Auth\": invalid values: invalid basicAuthPassword: error loading secret from environent: no value for for key \"UNKNOWN_ENV\"",
+			},
+		}),
+		Entry("with a malformed claim format", validateHeaderTableInput{
+			headers: []options.Header{
+				{
+					Name: "With-Invalid-Format",
+					Values: []options.HeaderValue{
+						{
+							ClaimSource: &options.ClaimSource{
+								Claim:  "email",
+								Format: "{{if .Value}}",
+							},
+						},
+					},
+				},
+			},
+			expectedMsgs: []string{
+				"invalid header \"With-Invalid-Format\": invalid values: invalid format: template: :1: unexpected EOF",
 			},
 		}),
 	)

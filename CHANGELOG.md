@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- Add `claimSource.format` to format individual claim values in injected headers.
+
 # V7.15.6
 
 ## Release Highlights
