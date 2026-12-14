@@ -6,7 +6,11 @@
 
 ## Breaking Changes
 
+- [#3639](https://github.com/oauth2-proxy/oauth2-proxy/pull/3639) `--google-use-organization-id` and `--google-use-application-default-credentials` are now bool flags. `--flag false` (with a space) no longer turns them off, use `--flag=false`. An empty value (`--flag=`) is now a parse error.
+
 ## Changes since v7.15.6
+
+- [#3639](https://github.com/oauth2-proxy/oauth2-proxy/pull/3639) fix: register the google bool flags as bool so they work without a value (fixes [#3638](https://github.com/oauth2-proxy/oauth2-proxy/issues/3638)) (@no-hup)
 
 # V7.15.6
 
