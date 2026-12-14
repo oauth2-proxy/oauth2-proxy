@@ -52,7 +52,7 @@ func (store *SessionStore) Load(ctx context.Context, key string) ([]byte, error)
 	if err == redis.Nil {
 		return nil, fmt.Errorf("session does not exist")
 	} else if err != nil {
-		return nil, fmt.Errorf("error loading redis session: %v", err)
+		return nil, fmt.Errorf("error loading redis session: %w: %w", sessions.ErrStoreUnavailable, err)
 	}
 
 	return value, nil

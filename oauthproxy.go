@@ -1054,6 +1054,10 @@ func (p *OAuthProxy) enrichSessionState(ctx context.Context, s *sessionsapi.Sess
 // and optional authorization).
 func (p *OAuthProxy) AuthOnly(rw http.ResponseWriter, req *http.Request) {
 	session, err := p.getAuthenticatedSession(rw, req)
+	if errors.Is(err, sessionsapi.ErrStoreUnavailable) {
+		http.Error(rw, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(rw, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
@@ -1107,6 +1111,15 @@ func (p *OAuthProxy) Proxy(rw http.ResponseWriter, req *http.Request) {
 		} else {
 			p.SignInPage(rw, req, http.StatusForbidden)
 		}
+
+	case sessionsapi.ErrStoreUnavailable:
+		// Don't start a login: the cookie is still valid, and a new session
+		// could not be saved anyway
+		if p.forceJSONErrors || isAjax(req) || p.isAPIPath(req) {
+			p.errorJSON(rw, http.StatusServiceUnavailable)
+			return
+		}
+		p.ErrorPage(rw, req, http.StatusServiceUnavailable, "The session store is unavailable")
 
 	case ErrAccessDenied:
 		if p.forceJSONErrors {
@@ -1175,6 +1188,7 @@ func (p *OAuthProxy) getOAuthRedirectURI(req *http.Request) string {
 // Returns:
 // - `nil, ErrNeedsLogin` if user needs to login.
 // - `nil, ErrAccessDenied` if the authenticated user is not authorized
+// - `nil, sessionsapi.ErrStoreUnavailable` if the session store could not be reached
 // Set-Cookie headers may be set on the response as a side-effect of calling this method.
 func (p *OAuthProxy) getAuthenticatedSession(rw http.ResponseWriter, req *http.Request) (*sessionsapi.SessionState, error) {
 	session := middlewareapi.GetRequestScope(req).Session
@@ -1185,6 +1199,9 @@ func (p *OAuthProxy) getAuthenticatedSession(rw http.ResponseWriter, req *http.R
 	}
 
 	if session == nil {
+		if middlewareapi.GetRequestScope(req).SessionStoreUnavailable {
+			return nil, sessionsapi.ErrStoreUnavailable
+		}
 		return nil, ErrNeedsLogin
 	}
 
