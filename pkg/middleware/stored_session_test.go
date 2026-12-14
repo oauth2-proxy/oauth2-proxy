@@ -943,3 +943,80 @@ func TestStoredSessionLoaderKeepsCookieWhenStoreUnavailable(t *testing.T) {
 		})
 	}
 }
+
+type storeUnavailableLock struct {
+	sessionsapi.NoOpLock
+}
+
+func (l *storeUnavailableLock) Obtain(_ context.Context, _ time.Duration) error {
+	return fmt.Errorf("%w: dial tcp: connect: connection refused", sessionsapi.ErrStoreUnavailable)
+}
+
+// TestStoredSessionLoaderKeepsCookieWhenStoreUnavailableDuringRefresh ensures
+// the session cookie is not cleared when the store becomes unreachable while
+// a session is being refreshed.
+func TestStoredSessionLoaderKeepsCookieWhenStoreUnavailableDuringRefresh(t *testing.T) {
+	storeErr := fmt.Errorf("error loading redis session: %w", sessionsapi.ErrStoreUnavailable)
+
+	tests := []struct {
+		name string
+		lock sessionsapi.Lock
+		// reloadErr is returned by the second Load, made under the refresh lock
+		reloadErr error
+	}{
+		{
+			name:      "reload under lock fails",
+			lock:      &sessionsapi.NoOpLock{},
+			reloadErr: storeErr,
+		},
+		{
+			name: "obtaining the lock fails",
+			lock: &storeUnavailableLock{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			createdPast := time.Now().Add(-5 * time.Minute)
+			loads := 0
+			cleared := false
+			store := &fakeSessionStore{
+				LoadFunc: func(*http.Request) (*sessionsapi.SessionState, error) {
+					loads++
+					if loads > 1 {
+						return nil, tt.reloadErr
+					}
+					return &sessionsapi.SessionState{
+						RefreshToken: "Refreshed",
+						CreatedAt:    &createdPast,
+						Lock:         tt.lock,
+					}, nil
+				},
+				ClearFunc: func(http.ResponseWriter, *http.Request) error {
+					cleared = true
+					return nil
+				},
+			}
+
+			scope := &middlewareapi.RequestScope{}
+			req := middlewareapi.AddRequestScope(httptest.NewRequest("", "/", nil), scope)
+			handler := NewStoredSessionLoader(&StoredSessionLoaderOptions{
+				SessionStore:    store,
+				RefreshPeriod:   1 * time.Minute,
+				RefreshSession:  func(context.Context, *sessionsapi.SessionState) (bool, error) { return true, nil },
+				ValidateSession: func(context.Context, *sessionsapi.SessionState) bool { return true },
+			})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			if cleared {
+				t.Errorf("session was cleared, want kept")
+			}
+			if !scope.SessionStoreUnavailable {
+				t.Errorf("scope.SessionStoreUnavailable = false, want true")
+			}
+			if scope.Session != nil {
+				t.Errorf("session = %v, want nil", scope.Session)
+			}
+		})
+	}
+}

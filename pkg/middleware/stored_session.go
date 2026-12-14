@@ -127,6 +127,7 @@ func (s *storedSessionLoader) loadSession(next http.Handler) http.Handler {
 		if isStoreUnavailableError(err) {
 			// Keep the cookie so the session is usable again once the store is back
 			logger.Errorf("Error loading cookied session: %v, keeping session cookie", err)
+			scope.SessionStoreUnavailable = true
 		} else if err != nil && !errors.Is(err, http.ErrNoCookie) {
 			// In the case when there was an error loading the session,
 			// we should clear the session
@@ -154,7 +155,7 @@ func (s *storedSessionLoader) getValidatedSession(rw http.ResponseWriter, req *h
 
 	err = s.refreshSessionIfNeeded(rw, req, session)
 	if err != nil {
-		return nil, fmt.Errorf("error refreshing access token for session (%s): %v", session, err)
+		return nil, fmt.Errorf("error refreshing access token for session (%s): %w", session, err)
 	}
 
 	return session, nil
@@ -180,7 +181,7 @@ func (s *storedSessionLoader) refreshSessionIfNeeded(rw http.ResponseWriter, req
 		default:
 			err := session.ObtainLock(req.Context(), sessionRefreshLockDuration)
 			if err != nil && !errors.Is(err, sessionsapi.ErrLockNotObtained) {
-				return fmt.Errorf("error occurred while trying to obtain lock: %v", err)
+				return fmt.Errorf("error occurred while trying to obtain lock: %w", err)
 			} else if errors.Is(err, sessionsapi.ErrLockNotObtained) {
 				time.Sleep(sessionRefreshRetryPeriod)
 				continue
@@ -204,7 +205,7 @@ func (s *storedSessionLoader) refreshSessionIfNeeded(rw http.ResponseWriter, req
 	// Reload the session in case it was changed underneath us.
 	freshSession, err := s.store.Load(req)
 	if err != nil {
-		return fmt.Errorf("could not load session: %v", err)
+		return fmt.Errorf("could not load session: %w", err)
 	}
 	if freshSession == nil {
 		return errors.New("session no longer exists, it may have been removed by another request")

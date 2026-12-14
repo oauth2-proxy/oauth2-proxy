@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/coreos/go-oidc/v3/oidc"
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
@@ -1020,6 +1021,96 @@ func TestSignInPageClearsExistingSessionCookie(t *testing.T) {
 	}
 
 	assert.True(t, cleared, "expected sign-in page to clear existing session cookie")
+}
+
+func TestSessionStoreUnavailableKeepsSessionCookie(t *testing.T) {
+	testCases := []struct {
+		name         string
+		path         string
+		header       http.Header
+		storeDown    bool
+		expectedCode int
+		expectClear  bool
+	}{
+		{
+			name:         "page request with store unavailable",
+			path:         "/",
+			storeDown:    true,
+			expectedCode: http.StatusServiceUnavailable,
+			expectClear:  false,
+		},
+		{
+			name:         "ajax request with store unavailable",
+			path:         "/",
+			header:       http.Header{"Accept": []string{"application/json"}},
+			storeDown:    true,
+			expectedCode: http.StatusServiceUnavailable,
+			expectClear:  false,
+		},
+		{
+			name:         "auth request with store unavailable",
+			path:         "/oauth2/auth",
+			storeDown:    true,
+			expectedCode: http.StatusServiceUnavailable,
+			expectClear:  false,
+		},
+		{
+			name:         "page request with session missing from store",
+			path:         "/",
+			storeDown:    false,
+			expectedCode: http.StatusForbidden,
+			expectClear:  true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mr, err := miniredis.Run()
+			require.NoError(t, err)
+			defer mr.Close()
+
+			opts := baseTestOptions()
+			opts.Session.Type = options.RedisSessionStoreType
+			opts.Session.Redis.ConnectionURL = "redis://" + mr.Addr()
+			require.NoError(t, validation.Validate(opts))
+
+			proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+			require.NoError(t, err)
+
+			saveRW := httptest.NewRecorder()
+			saveReq := httptest.NewRequest(http.MethodGet, "/", nil)
+			require.NoError(t, proxy.sessionStore.Save(saveRW, saveReq, &sessions.SessionState{
+				Email: "john.doe@example.com",
+			}))
+			cookies := saveRW.Result().Cookies()
+			require.NotEmpty(t, cookies)
+
+			if tc.storeDown {
+				mr.Close()
+			} else {
+				mr.FlushAll()
+			}
+
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			for k, v := range tc.header {
+				req.Header[k] = v
+			}
+			for _, c := range cookies {
+				req.AddCookie(c)
+			}
+			rw := httptest.NewRecorder()
+			proxy.ServeHTTP(rw, req)
+
+			assert.Equal(t, tc.expectedCode, rw.Code)
+			cleared := false
+			for _, c := range rw.Result().Cookies() {
+				if c.Name == proxy.CookieOptions.Name && c.MaxAge < 0 {
+					cleared = true
+				}
+			}
+			assert.Equal(t, tc.expectClear, cleared)
+		})
+	}
 }
 
 func TestSignInPageIncludesTargetRedirect(t *testing.T) {
