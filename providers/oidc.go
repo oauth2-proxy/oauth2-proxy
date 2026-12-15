@@ -11,6 +11,7 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
+	internaloidc "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/providers/oidc"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	"golang.org/x/oauth2"
@@ -126,7 +127,14 @@ func (p *OIDCProvider) ValidateSession(ctx context.Context, s *sessions.SessionS
 		return true
 	}
 
-	if _, err := p.Verifier.Verify(ctx, s.IDToken); err != nil {
+	verifyIDToken := p.Verifier.Verify
+	if s.RefreshAttempted {
+		if skipExpiryVerifier, ok := p.Verifier.(internaloidc.ExpirySkippingIDTokenVerifier); ok {
+			verifyIDToken = skipExpiryVerifier.VerifyAllowExpired
+		}
+	}
+
+	if _, err := verifyIDToken(ctx, s.IDToken); err != nil {
 		logger.Errorf("id_token verification failed: %v", err)
 		return false
 	}

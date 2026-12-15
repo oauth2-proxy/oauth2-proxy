@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3626](https://github.com/oauth2-proxy/oauth2-proxy/pull/3626) fix(middleware): preserve session on non-fatal OIDC refresh error while keeping ID token signature, issuer, and audience verification (fixes [#3615](https://github.com/oauth2-proxy/oauth2-proxy/issues/3615)) (@Jimmyman1465)
+
 # V7.15.6
 
 ## Release Highlights

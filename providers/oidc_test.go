@@ -2,6 +2,9 @@ package providers
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -9,13 +12,16 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/encryption"
 	internaloidc "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/providers/oidc"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type redeemTokenResponse struct {
@@ -355,4 +361,132 @@ func TestOIDCProviderResponseModeNotConfigured(t *testing.T) {
 
 	result := p.GetLoginURL("https://my.test.app/oauth", "", "", url.Values{})
 	assert.NotContains(t, result, "response_mode")
+}
+
+func TestOIDCProviderValidateSession_RefreshAttempted(t *testing.T) {
+	signingKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	wrongKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	keySet := &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&signingKey.PublicKey}}
+	verOpts := internaloidc.IDTokenVerificationOptions{
+		AudienceClaims: []string{"aud"},
+		ClientID:       oidcClientID,
+	}
+	strictOIDCConfig := &oidc.Config{
+		ClientID:          oidcClientID,
+		SkipClientIDCheck: true,
+	}
+	skipExpiryOIDCConfig := &oidc.Config{
+		ClientID:          oidcClientID,
+		SkipClientIDCheck: true,
+		SkipExpiryCheck:   true,
+	}
+
+	buildProvider := func(skipNonce bool) *OIDCProvider {
+		return NewOIDCProvider(&ProviderData{
+			ProviderName: "oidc",
+			ClientID:     oidcClientID,
+			ClientSecret: oidcSecret,
+			Verifier: internaloidc.NewVerifierWithSkipExpiry(
+				oidc.NewVerifier(oidcIssuer, keySet, strictOIDCConfig),
+				oidc.NewVerifier(oidcIssuer, keySet, skipExpiryOIDCConfig),
+				verOpts,
+			),
+		}, options.OIDCOptions{
+			InsecureSkipNonce: &skipNonce,
+		})
+	}
+
+	signExpiredToken := func(key *rsa.PrivateKey, issuer, audience, nonce string) string {
+		claims := idTokenClaims{
+			Nonce: nonce,
+			RegisteredClaims: jwt.RegisteredClaims{
+				Audience:  jwt.ClaimStrings{audience},
+				ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
+				IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+				Issuer:    issuer,
+				Subject:   "123456789",
+			},
+		}
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		signed, signErr := tok.SignedString(key)
+		require.NoError(t, signErr)
+		return signed
+	}
+
+	hashedNonce := encryption.HashNonce([]byte(oidcNonce))
+	expiredValidIDToken := signExpiredToken(signingKey, oidcIssuer, oidcClientID, hashedNonce)
+	expiredWrongSigToken := signExpiredToken(wrongKey, oidcIssuer, oidcClientID, hashedNonce)
+	expiredWrongIssuerToken := signExpiredToken(signingKey, "https://wrong-issuer.example.com", oidcClientID, hashedNonce)
+	expiredWrongAudToken := signExpiredToken(signingKey, oidcIssuer, "https://wrong-aud.example.com", hashedNonce)
+	expiredWrongNonceToken := signExpiredToken(signingKey, oidcIssuer, oidcClientID, encryption.HashNonce([]byte("other-nonce")))
+
+	tests := []struct {
+		name             string
+		skipNonce        bool
+		refreshAttempted bool
+		idToken          string
+		nonce            []byte
+		wantValid        bool
+	}{
+		{
+			name:             "expired valid ID token fails when RefreshAttempted is false",
+			skipNonce:        false,
+			refreshAttempted: false,
+			idToken:          expiredValidIDToken,
+			nonce:            []byte(oidcNonce),
+			wantValid:        false,
+		},
+		{
+			name:             "expired valid ID token passes when RefreshAttempted is true",
+			skipNonce:        false,
+			refreshAttempted: true,
+			idToken:          expiredValidIDToken,
+			nonce:            []byte(oidcNonce),
+			wantValid:        true,
+		},
+		{
+			name:             "expired ID token with invalid signature fails even when RefreshAttempted is true",
+			skipNonce:        true,
+			refreshAttempted: true,
+			idToken:          expiredWrongSigToken,
+			wantValid:        false,
+		},
+		{
+			name:             "expired ID token with wrong issuer fails even when RefreshAttempted is true",
+			skipNonce:        true,
+			refreshAttempted: true,
+			idToken:          expiredWrongIssuerToken,
+			wantValid:        false,
+		},
+		{
+			name:             "expired ID token with wrong audience fails even when RefreshAttempted is true",
+			skipNonce:        true,
+			refreshAttempted: true,
+			idToken:          expiredWrongAudToken,
+			wantValid:        false,
+		},
+		{
+			name:             "expired ID token with mismatched nonce fails when RefreshAttempted is true",
+			skipNonce:        false,
+			refreshAttempted: true,
+			idToken:          expiredWrongNonceToken,
+			nonce:            []byte(oidcNonce),
+			wantValid:        false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := buildProvider(tt.skipNonce)
+			session := &sessions.SessionState{
+				IDToken:          tt.idToken,
+				Nonce:            tt.nonce,
+				RefreshAttempted: tt.refreshAttempted,
+			}
+			assert.Equal(t, tt.wantValid, p.ValidateSession(context.Background(), session))
+		})
+	}
 }
