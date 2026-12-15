@@ -109,7 +109,14 @@ func NewProviderVerifier(ctx context.Context, opts ProviderVerifierOptions) (Pro
 	if err != nil {
 		return nil, fmt.Errorf("could not get verifier builder: %w", err)
 	}
-	verifier := NewVerifier(verifierBuilder(opts.toOIDCConfig()), opts.toVerificationOptions())
+	oidcConfig := opts.toOIDCConfig()
+	skipExpiryConfig := opts.toOIDCConfig()
+	skipExpiryConfig.SkipExpiryCheck = true
+	verifier := NewVerifierWithSkipExpiry(
+		verifierBuilder(oidcConfig),
+		verifierBuilder(skipExpiryConfig),
+		opts.toVerificationOptions(),
+	)
 
 	if provider == nil {
 		// To avoid the possibility of nil pointers, always return an empty provider if discovery didn't occur.

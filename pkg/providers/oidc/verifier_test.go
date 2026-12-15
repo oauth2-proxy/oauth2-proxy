@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
@@ -185,10 +186,105 @@ var _ = Describe("Verify", func() {
 	})
 })
 
+var _ = Describe("VerifyAllowExpired", func() {
+	ctx := context.Background()
+
+	buildVerifier := func(jwk jose.JSONWebKey) ExpirySkippingIDTokenVerifier {
+		vo := IDTokenVerificationOptions{
+			AudienceClaims: []string{"aud"},
+			ClientID:       "1226737",
+		}
+		strictCfg := &oidc.Config{
+			ClientID:          "1226737",
+			SkipClientIDCheck: true,
+		}
+		skipExpiryCfg := &oidc.Config{
+			ClientID:          "1226737",
+			SkipClientIDCheck: true,
+			SkipExpiryCheck:   true,
+		}
+		tv := &testVerifier{jwk: jwk}
+		v := NewVerifierWithSkipExpiry(
+			oidc.NewVerifier("https://foo", tv, strictCfg),
+			oidc.NewVerifier("https://foo", tv, skipExpiryCfg),
+			vo,
+		)
+		return v.(ExpirySkippingIDTokenVerifier)
+	}
+
+	It("accepts an expired token with valid signature, issuer, and audience while Verify rejects it", func() {
+		rawToken, err := json.Marshal(payload{
+			Iss: "https://foo",
+			Aud: "1226737",
+			Exp: time.Now().Add(-time.Hour).Unix(),
+		})
+		Expect(err).ToNot(HaveOccurred())
+		token, err := createToken(rawToken)
+		Expect(err).ToNot(HaveOccurred())
+
+		verifier := buildVerifier(token.PublicKey)
+		_, err = verifier.(IDTokenVerifier).Verify(ctx, token.Token)
+		Expect(err).To(HaveOccurred())
+
+		result, err := verifier.VerifyAllowExpired(ctx, token.Token)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(result.Issuer).To(Equal("https://foo"))
+		Expect(result.Audience).To(Equal([]string{"1226737"}))
+	})
+
+	It("rejects an expired token with invalid audience", func() {
+		rawToken, err := json.Marshal(payload{
+			Iss: "https://foo",
+			Aud: "wrong-audience",
+			Exp: time.Now().Add(-time.Hour).Unix(),
+		})
+		Expect(err).ToNot(HaveOccurred())
+		token, err := createToken(rawToken)
+		Expect(err).ToNot(HaveOccurred())
+
+		verifier := buildVerifier(token.PublicKey)
+		_, err = verifier.VerifyAllowExpired(ctx, token.Token)
+		Expect(err).To(MatchError(ErrInvalidAudience))
+	})
+
+	It("rejects an expired token with wrong issuer", func() {
+		rawToken, err := json.Marshal(payload{
+			Iss: "https://evil-issuer",
+			Aud: "1226737",
+			Exp: time.Now().Add(-time.Hour).Unix(),
+		})
+		Expect(err).ToNot(HaveOccurred())
+		token, err := createToken(rawToken)
+		Expect(err).ToNot(HaveOccurred())
+
+		verifier := buildVerifier(token.PublicKey)
+		_, err = verifier.VerifyAllowExpired(ctx, token.Token)
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("rejects an expired token with invalid signature", func() {
+		rawToken, err := json.Marshal(payload{
+			Iss: "https://foo",
+			Aud: "1226737",
+			Exp: time.Now().Add(-time.Hour).Unix(),
+		})
+		Expect(err).ToNot(HaveOccurred())
+		signingToken, err := createToken(rawToken)
+		Expect(err).ToNot(HaveOccurred())
+		otherKeyToken, err := createToken(rawToken)
+		Expect(err).ToNot(HaveOccurred())
+
+		verifier := buildVerifier(otherKeyToken.PublicKey)
+		_, err = verifier.VerifyAllowExpired(ctx, signingToken.Token)
+		Expect(err).To(HaveOccurred())
+	})
+})
+
 type payload struct {
 	Iss      string      `json:"iss,omitempty"`
 	Aud      interface{} `json:"aud,omitempty"`
 	ClientID string      `json:"client_id,omitempty"`
+	Exp      int64       `json:"exp,omitempty"`
 }
 
 type jwtToken struct {

@@ -18,9 +18,17 @@ type IDTokenVerifier interface {
 	Verify(context.Context, string) (*oidc.IDToken, error)
 }
 
+// ExpirySkippingIDTokenVerifier is optionally implemented by IDTokenVerifier
+// implementations that can verify an ID token's signature, issuer, and
+// audience while relaxing only expiry validation.
+type ExpirySkippingIDTokenVerifier interface {
+	VerifyAllowExpired(context.Context, string) (*oidc.IDToken, error)
+}
+
 // idTokenVerifier Used to verify an ID Token and extends oidc.idTokenVerifier from the underlying oidc library
 type idTokenVerifier struct {
 	verifier            *oidc.IDTokenVerifier
+	skipExpiryVerifier  *oidc.IDTokenVerifier
 	verificationOptions IDTokenVerificationOptions
 	allowedAudiences    map[string]struct{}
 }
@@ -34,6 +42,12 @@ type IDTokenVerificationOptions struct {
 
 // NewVerifier constructs a new idTokenVerifier
 func NewVerifier(iv *oidc.IDTokenVerifier, vo IDTokenVerificationOptions) IDTokenVerifier {
+	return NewVerifierWithSkipExpiry(iv, nil, vo)
+}
+
+// NewVerifierWithSkipExpiry constructs an IDTokenVerifier that also supports
+// VerifyAllowExpired using skipExpiryIV.
+func NewVerifierWithSkipExpiry(iv, skipExpiryIV *oidc.IDTokenVerifier, vo IDTokenVerificationOptions) IDTokenVerifier {
 	allowedAudiences := make(map[string]struct{})
 	allowedAudiences[vo.ClientID] = struct{}{}
 	for _, extraAudience := range vo.ExtraAudiences {
@@ -41,6 +55,7 @@ func NewVerifier(iv *oidc.IDTokenVerifier, vo IDTokenVerificationOptions) IDToke
 	}
 	return &idTokenVerifier{
 		verifier:            iv,
+		skipExpiryVerifier:  skipExpiryIV,
 		verificationOptions: vo,
 		allowedAudiences:    allowedAudiences,
 	}
@@ -48,7 +63,20 @@ func NewVerifier(iv *oidc.IDTokenVerifier, vo IDTokenVerificationOptions) IDToke
 
 // Verify verifies incoming ID Token
 func (v *idTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*oidc.IDToken, error) {
-	token, err := v.verifier.Verify(ctx, rawIDToken)
+	return v.verify(ctx, v.verifier, rawIDToken)
+}
+
+// VerifyAllowExpired verifies incoming ID Token signature, issuer, and audience
+// without failing on token expiration when a skip-expiry verifier is configured.
+func (v *idTokenVerifier) VerifyAllowExpired(ctx context.Context, rawIDToken string) (*oidc.IDToken, error) {
+	if v.skipExpiryVerifier != nil {
+		return v.verify(ctx, v.skipExpiryVerifier, rawIDToken)
+	}
+	return v.verify(ctx, v.verifier, rawIDToken)
+}
+
+func (v *idTokenVerifier) verify(ctx context.Context, verifier *oidc.IDTokenVerifier, rawIDToken string) (*oidc.IDToken, error) {
+	token, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify token: %v", err)
 	}

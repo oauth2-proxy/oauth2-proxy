@@ -33,9 +33,10 @@ type SessionState struct {
 	AdditionalClaims map[string]interface{} `msgpack:"ac,omitempty"`
 
 	// Internal helpers, not serialized
-	Clock     func() time.Time `msgpack:"-"` // override for time.Now, for testing
-	Lock      Lock             `msgpack:"-"`
-	Refreshed bool             `msgpack:"-"` // indicates whether the session was refreshed
+	Clock            func() time.Time `msgpack:"-"` // override for time.Now, for testing
+	Lock             Lock             `msgpack:"-"`
+	Refreshed        bool             `msgpack:"-"` // indicates whether the session was refreshed
+	RefreshAttempted bool             `msgpack:"-"` // indicates whether a token refresh was attempted for this request
 }
 
 func (s *SessionState) now() time.Time {
