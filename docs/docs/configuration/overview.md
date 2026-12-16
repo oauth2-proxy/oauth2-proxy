@@ -241,7 +241,7 @@ client-IP headers, with the same XFF chain resolution.
 | flag: `--force-json-errors`<br/>toml: `force_json_errors`                     | bool           | force JSON errors instead of HTTP error pages or redirects                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `false`     |
 | flag: `--htpasswd-file`<br/>toml: `htpasswd_file`                             | string         | additionally authenticate against a htpasswd file. Entries must be created with `htpasswd -B` for bcrypt encryption                                                                                                                                                                                                                                                                                                                                                                                                   |             |
 | flag: `--htpasswd-user-group`<br/>toml: `htpasswd_user_groups`                | string \| list | the groups to be set on sessions for htpasswd users                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |             |
-| flag: `--protected-resource-metadata-url`<br/>toml: `protected_resource_metadata_url` | string | URL of the OAuth 2.0 Protected Resource Metadata ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)) for the protected application. When set, the 401 responses for API requests (see `--api-route` and `--force-json-errors`) and for `/oauth2/auth` include `WWW-Authenticate: Bearer resource_metadata="<url>"`. Either an absolute URL, or a path such as `/.well-known/oauth-protected-resource` that is resolved against the request's scheme and host (`X-Forwarded-Proto` and `X-Forwarded-Host` with `--reverse-proxy`). OAuth2 Proxy does not serve the metadata document itself. |             |
+| flag: `--protected-resource-metadata-url`<br/>toml: `protected_resource_metadata_url` | string | URL of the OAuth 2.0 Protected Resource Metadata ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)) for the protected application. When set, the 401 responses for API requests (see `--api-route` and `--force-json-errors`) and for `/oauth2/auth` include `WWW-Authenticate: Bearer resource_metadata="<url>"`. Either an absolute URL, or a path such as `/.well-known/oauth-protected-resource` that is resolved against the request's scheme and host (`X-Forwarded-Proto` and `X-Forwarded-Host` with `--reverse-proxy`). OAuth2 Proxy does not serve the metadata document itself. See [Protected resource metadata](#protected-resource-metadata). |             |
 | flag: `--proxy-prefix`<br/>toml: `proxy_prefix`                               | string         | the url root path that this proxy should be nested under (e.g. /`<oauth2>/sign_in`)                                                                                                                                                                                                                                                                                                                                                                                                                                   | `"/oauth2"` |
 | flag: `--real-client-ip-header`<br/>toml: `real_client_ip_header`             | string         | Header used to determine the real IP of the client when the direct caller matches `--trusted-proxy-ip`; requires `--reverse-proxy` (one of: X-Forwarded-For, X-Real-IP, X-ProxyUser-IP, X-Envoy-External-Address, or CF-Connecting-IP)                                                                                                                                                                                                                                                                                  | X-Real-IP   |
 | flag: `--redirect-url`<br/>toml: `redirect_url`                               | string         | the OAuth Redirect URL, e.g. `"https://internalapp.yourcompany.com/oauth2/callback"`                                                                                                                                                                                                                                                                                                                                                                                                                                  |             |
@@ -332,6 +332,50 @@ path exemption follows normal authentication and authorization; it is not an
 unconditional rejection of authenticated requests using unusual paths. Existing
 router redirects and separately configured exemptions, such as trusted client
 IPs or skipped preflight requests, are unchanged.
+
+### Protected resource metadata
+
+With `--protected-resource-metadata-url`, a 401 tells an OAuth client, such as
+an MCP client, where to find the protected resource's metadata
+([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)). From that document
+the client learns which authorization server to sign in with, and it then calls
+with a bearer token, which `--skip-jwt-bearer-tokens` lets through. Two things
+have to be in place for that to work.
+
+**Serve the document at both well-known paths, without authentication.** A
+client builds the metadata address by inserting `/.well-known/oauth-protected-resource`
+between the host and the path of the resource's URL (RFC 9728 section 3.1).
+For `https://example.com/mcp` it first requests
+`/.well-known/oauth-protected-resource/mcp`, and only then
+`/.well-known/oauth-protected-resource`. Skip authentication for both, or the
+first request gets the sign-in page:
+
+```
+--skip-auth-route=GET=^/\.well-known/oauth-protected-resource(/.*)?$
+```
+
+A `file://` upstream can serve the document. With alpha config, a regex path
+and a rewrite serve one file at both paths, as `application/json` because of the
+file's extension:
+
+```yaml
+upstreamConfig:
+  upstreams:
+    - id: protected-resource-metadata
+      path: ^/\.well-known/oauth-protected-resource(/.*)?$
+      rewriteTarget: /protected-resource.json
+      uri: file:///etc/oauth2-proxy/metadata/
+    - id: app
+      path: /
+      uri: http://127.0.0.1:8080
+```
+
+**The access token must carry an audience the proxy accepts.** A bearer token
+passes only when its `aud` is the provider's client ID, one of
+`--oidc-extra-audience`, or the audience of a matching `--extra-jwt-issuers`
+entry. Some identity providers leave `aud` out of access tokens by default:
+Keycloak, for one, needs an audience mapper on the client. Without one the
+token is refused with `audience claims [aud] do not exist`.
 
 ## Configuration Validation
 
