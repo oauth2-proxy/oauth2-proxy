@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- Update the minimum Go version to 1.26.12 and golang.org/x/net to v0.64.0 for [CVE-2026-97044](https://pkg.go.dev/vuln/GO-2026-7051) and [CVE-2026-97047](https://pkg.go.dev/vuln/GO-2026-7052).
+
 # V7.15.6
 
 ## Release Highlights
