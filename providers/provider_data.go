@@ -74,6 +74,7 @@ type ProviderData struct {
 	getAuthorizationHeaderFunc func(string) http.Header
 	loginURLParameterDefaults  url.Values
 	loginURLParameterOverrides map[string]*regexp.Regexp
+	redeemURLParameters        url.Values
 
 	BackendLogoutURL string
 }
@@ -187,6 +188,51 @@ func regexpForRule(rule options.URLParameterRule) string {
 	// just use the pattern as-is, but wrap in a non-capture group
 	// to avoid any possibility of confusing the outer disjunction.
 	return "(?:" + *rule.Pattern + ")"
+}
+
+// compileRedeemParams validates and compiles the given set of RedeemURLParameter
+// options into internal query parameters to be appended to the IdP redeemURL.
+func (p *ProviderData) compileRedeemParams(paramConfig []options.RedeemURLParameter) []error {
+	var errs []error
+	p.redeemURLParameters = url.Values{}
+
+	for _, param := range paramConfig {
+		if param.Name == "" {
+			errs = append(errs, errors.New("empty parameter name in redeemURLParameters"))
+			continue
+		}
+		if len(param.Values) == 0 {
+			errs = append(errs, fmt.Errorf("parameter %s in redeemURLParameters must have at least one value", param.Name))
+			continue
+		}
+		if _, seen := p.redeemURLParameters[param.Name]; seen {
+			errs = append(errs, fmt.Errorf("parameter %s provided more than once in redeemURLParameters", param.Name))
+			continue
+		}
+		p.redeemURLParameters[param.Name] = append([]string(nil), param.Values...)
+	}
+	return errs
+}
+
+// applyRedeemURLParameters merges any compiled redeemURLParameters into p.RedeemURL.
+func (p *ProviderData) applyRedeemURLParameters() error {
+	if len(p.redeemURLParameters) == 0 {
+		return nil
+	}
+	if p.RedeemURL == nil || p.RedeemURL.String() == "" {
+		return errors.New("redeemURL must be configured when redeemURLParameters are set")
+	}
+
+	redeemURL := *p.RedeemURL
+	q := redeemURL.Query()
+	for name, vals := range p.redeemURLParameters {
+		for _, val := range vals {
+			q.Add(name, val)
+		}
+	}
+	redeemURL.RawQuery = q.Encode()
+	p.RedeemURL = &redeemURL
+	return nil
 }
 
 // setAllowedGroups organizes a group list into the AllowedGroups map

@@ -37,44 +37,55 @@ func NewProvider(providerConfig options.Provider) (Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("could not create provider data: %v", err)
 	}
+
+	var provider Provider
 	switch providerConfig.Type {
 	case options.ADFSProvider:
-		return NewADFSProvider(providerData, providerConfig), nil
+		provider = NewADFSProvider(providerData, providerConfig)
 	case options.AzureProvider:
-		return NewAzureProvider(providerData, providerConfig.AzureConfig), nil
+		provider = NewAzureProvider(providerData, providerConfig.AzureConfig)
 	case options.MicrosoftEntraIDProvider:
-		return NewMicrosoftEntraIDProvider(providerData, providerConfig), nil
+		provider = NewMicrosoftEntraIDProvider(providerData, providerConfig)
 	case options.BitbucketProvider:
-		return NewBitbucketProvider(providerData, providerConfig.BitbucketConfig), nil
+		provider = NewBitbucketProvider(providerData, providerConfig.BitbucketConfig)
 	case options.CidaasProvider:
-		return NewCIDAASProvider(providerData, providerConfig), nil
+		provider = NewCIDAASProvider(providerData, providerConfig)
 	case options.DigitalOceanProvider:
-		return NewDigitalOceanProvider(providerData), nil
+		provider = NewDigitalOceanProvider(providerData)
 	case options.FacebookProvider:
-		return NewFacebookProvider(providerData), nil
+		provider = NewFacebookProvider(providerData)
 	case options.GitHubProvider:
-		return NewGitHubProvider(providerData, providerConfig.GitHubConfig), nil
+		provider = NewGitHubProvider(providerData, providerConfig.GitHubConfig)
 	case options.GitLabProvider:
-		return NewGitLabProvider(providerData, providerConfig)
+		provider, err = NewGitLabProvider(providerData, providerConfig)
 	case options.GoogleProvider:
-		return NewGoogleProvider(providerData, providerConfig.GoogleConfig)
+		provider, err = NewGoogleProvider(providerData, providerConfig.GoogleConfig)
 	case options.KeycloakProvider:
-		return NewKeycloakProvider(providerData, providerConfig.KeycloakConfig), nil
+		provider = NewKeycloakProvider(providerData, providerConfig.KeycloakConfig)
 	case options.KeycloakOIDCProvider:
-		return NewKeycloakOIDCProvider(providerData, providerConfig), nil
+		provider = NewKeycloakOIDCProvider(providerData, providerConfig)
 	case options.LinkedInProvider:
-		return NewLinkedInProvider(providerData), nil
+		provider = NewLinkedInProvider(providerData)
 	case options.LoginGovProvider:
-		return NewLoginGovProvider(providerData, providerConfig.LoginGovConfig)
+		provider, err = NewLoginGovProvider(providerData, providerConfig.LoginGovConfig)
 	case options.NextCloudProvider:
-		return NewNextcloudProvider(providerData), nil
+		provider = NewNextcloudProvider(providerData)
 	case options.OIDCProvider:
-		return NewOIDCProvider(providerData, providerConfig.OIDCConfig), nil
+		provider = NewOIDCProvider(providerData, providerConfig.OIDCConfig)
 	case options.SourceHutProvider:
-		return NewSourceHutProvider(providerData), nil
+		provider = NewSourceHutProvider(providerData)
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", providerConfig.Type)
 	}
+	if err != nil {
+		return nil, err
+	}
+
+	if err := provider.Data().applyRedeemURLParameters(); err != nil {
+		return nil, fmt.Errorf("could not apply redeem URL parameters: %v", err)
+	}
+
+	return provider, nil
 }
 
 func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, error) {
@@ -140,6 +151,8 @@ func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, 
 	}
 	// handle LoginURLParameters
 	errs = append(errs, p.compileLoginParams(providerConfig.LoginURLParameters)...)
+	// handle RedeemURLParameters
+	errs = append(errs, p.compileRedeemParams(providerConfig.RedeemURLParameters)...)
 
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)

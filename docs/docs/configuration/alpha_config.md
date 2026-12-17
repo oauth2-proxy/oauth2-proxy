@@ -595,6 +595,7 @@ Provider holds all configuration for a single provider
 | `loginURLParameters` | _[[]LoginURLParameter](#loginurlparameter)_ | LoginURLParameters defines the parameters that can be passed from the start URL to the IdP login URL |
 | `authRequestResponseMode` | _string_ | AuthRequestResponseMode defines the response mode to request during authorization request |
 | `redeemURL` | _string_ | RedeemURL is the token redemption endpoint |
+| `redeemURLParameters` | _[[]RedeemURLParameter](#redeemurlparameter)_ | RedeemURLParameters defines extra query parameters appended to the IdP token redemption/refresh URL |
 | `profileURL` | _string_ | ProfileURL is the profile access endpoint |
 | `skipClaimsFromProfileURL` | _bool_ | SkipClaimsFromProfileURL allows to skip request to Profile URL for resolving claims not present in id_token<br/>default set to 'false' |
 | `resource` | _string_ | ProtectedResource is the resource that is protected (Azure AD and ADFS only) |
@@ -626,6 +627,37 @@ set in the [`providers` array using
 AlphaConfig](https://oauth2-proxy.github.io/oauth2-proxy/configuration/alpha-config#providers).
 However, [**the feature to implement multiple providers is not
 complete**](https://github.com/oauth2-proxy/oauth2-proxy/issues/926).
+
+### RedeemURLParameter
+
+(**Appears on:** [Provider](#provider))
+
+RedeemURLParameter is the configuration for a single query parameter that
+will be appended to the IdP token redemption and refresh URL (redeemURL).
+
+Examples:
+
+# A parameter with a single value
+
+```
+name: resource
+values:
+- IdentityProvider
+```
+
+# A parameter with multiple values
+
+```
+name: resource
+values:
+- https://api1.example.com
+- https://api2.example.com
+```
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | _string_ | Name specifies the name of the query parameter. |
+| `values` | _[]string_ | Values specifies the value or values that will be appended to the<br/>IdP redeemURL for this parameter. |
 
 ### SecretSource
 

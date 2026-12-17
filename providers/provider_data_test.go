@@ -661,3 +661,160 @@ func TestProviderData_loginURLParameters(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderData_redeemURLParameters(t *testing.T) {
+	testCases := []struct {
+		name               string
+		baseRedeemURL      string
+		params             []options.RedeemURLParameter
+		expectedCompileErr string
+		expectedApplyErr   string
+		expectedQuery      url.Values
+	}{
+		{
+			name:          "single parameter with single value",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"IdentityProvider"}},
+			},
+			expectedQuery: url.Values{
+				"resource": {"IdentityProvider"},
+			},
+		},
+		{
+			name:          "single parameter with multiple values",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"https://api1.example.com", "https://api2.example.com"}},
+			},
+			expectedQuery: url.Values{
+				"resource": {"https://api1.example.com", "https://api2.example.com"},
+			},
+		},
+		{
+			name:          "multiple distinct parameters",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"IdentityProvider"}},
+				{Name: "audience", Values: []string{"my-app"}},
+			},
+			expectedQuery: url.Values{
+				"resource": {"IdentityProvider"},
+				"audience": {"my-app"},
+			},
+		},
+		{
+			name:          "preserves existing query parameters on redeemURL",
+			baseRedeemURL: "https://idp.example.com/token?p=b2c_1_sign_in",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"IdentityProvider"}},
+			},
+			expectedQuery: url.Values{
+				"p":        {"b2c_1_sign_in"},
+				"resource": {"IdentityProvider"},
+			},
+		},
+		{
+			name:          "rejects duplicate parameter names",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"v1"}},
+				{Name: "resource", Values: []string{"v2"}},
+			},
+			expectedCompileErr: "parameter resource provided more than once in redeemURLParameters",
+		},
+		{
+			name:          "rejects empty parameter name",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "", Values: []string{"v1"}},
+			},
+			expectedCompileErr: "empty parameter name in redeemURLParameters",
+		},
+		{
+			name:          "rejects empty values slice",
+			baseRedeemURL: "https://idp.example.com/token",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{}},
+			},
+			expectedCompileErr: "parameter resource in redeemURLParameters must have at least one value",
+		},
+		{
+			name:          "rejects empty redeemURL when parameters are set",
+			baseRedeemURL: "",
+			params: []options.RedeemURLParameter{
+				{Name: "resource", Values: []string{"IdentityProvider"}},
+			},
+			expectedApplyErr: "redeemURL must be configured when redeemURLParameters are set",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+
+			var baseURL *url.URL
+			if tc.baseRedeemURL != "" {
+				var err error
+				baseURL, err = url.Parse(tc.baseRedeemURL)
+				g.Expect(err).ToNot(HaveOccurred())
+			}
+
+			data := ProviderData{
+				RedeemURL: baseURL,
+			}
+
+			compileErrs := data.compileRedeemParams(tc.params)
+			if tc.expectedCompileErr != "" {
+				g.Expect(compileErrs).ToNot(BeEmpty())
+				g.Expect(errors.Join(compileErrs...).Error()).To(ContainSubstring(tc.expectedCompileErr))
+				return
+			}
+			g.Expect(compileErrs).To(BeEmpty())
+
+			applyErr := data.applyRedeemURLParameters()
+			if tc.expectedApplyErr != "" {
+				g.Expect(applyErr).To(HaveOccurred())
+				g.Expect(applyErr.Error()).To(ContainSubstring(tc.expectedApplyErr))
+				return
+			}
+			g.Expect(applyErr).ToNot(HaveOccurred())
+			g.Expect(data.RedeemURL.Query()).To(Equal(tc.expectedQuery))
+
+			// Verify the original baseURL was not mutated in place
+			if baseURL != nil {
+				g.Expect(baseURL.String()).To(Equal(tc.baseRedeemURL))
+			}
+		})
+	}
+}
+
+func TestProviderDataRedeemWithRedeemURLParameters(t *testing.T) {
+	var receivedQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		receivedQuery = r.URL.Query()
+		rw.Header().Add("content-type", "application/json")
+		_, _ = rw.Write([]byte(`{"access_token":"test-access-token"}`))
+	}))
+	defer server.Close()
+
+	redeemURL, err := url.Parse(server.URL + "/token?existing=1")
+	assert.NoError(t, err)
+
+	p := &ProviderData{
+		ClientID:     "client-id",
+		ClientSecret: "client-secret",
+		RedeemURL:    redeemURL,
+	}
+	errs := p.compileRedeemParams([]options.RedeemURLParameter{
+		{Name: "resourceServer", Values: []string{"IdentityProvider"}},
+	})
+	assert.Empty(t, errs)
+	assert.NoError(t, p.applyRedeemURLParameters())
+
+	ss, err := p.Redeem(context.Background(), "https://app.example.com/oauth2/callback", "code1234", "")
+	assert.NoError(t, err)
+	assert.Equal(t, "test-access-token", ss.AccessToken)
+	assert.Equal(t, "1", receivedQuery.Get("existing"))
+	assert.Equal(t, "IdentityProvider", receivedQuery.Get("resourceServer"))
+}

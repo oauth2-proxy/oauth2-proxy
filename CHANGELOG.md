@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- feat: add `redeemURLParameters` provider option to append custom query parameters to the IdP token redemption/refresh URL (related to [#2751](https://github.com/oauth2-proxy/oauth2-proxy/issues/2751))
+
 # V7.15.6
 
 ## Release Highlights

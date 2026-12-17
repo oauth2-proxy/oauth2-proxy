@@ -356,3 +356,77 @@ func TestOIDCProviderResponseModeNotConfigured(t *testing.T) {
 	result := p.GetLoginURL("https://my.test.app/oauth", "", "", url.Values{})
 	assert.NotContains(t, result, "response_mode")
 }
+
+func TestOIDCProviderRedeemWithRedeemURLParameters(t *testing.T) {
+	idToken, _ := newSignedTestIDToken(defaultIDToken)
+	body, _ := json.Marshal(redeemTokenResponse{
+		AccessToken:  accessToken,
+		ExpiresIn:    10,
+		TokenType:    "Bearer",
+		RefreshToken: refreshToken,
+		IDToken:      idToken,
+	})
+
+	var receivedQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		receivedQuery = r.URL.Query()
+		rw.Header().Add("content-type", "application/json")
+		_, _ = rw.Write(body)
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	assert.NoError(t, err)
+
+	provider := newOIDCProvider(serverURL, false)
+	errs := provider.compileRedeemParams([]options.RedeemURLParameter{
+		{Name: "resource", Values: []string{"IdentityProvider"}},
+	})
+	assert.Empty(t, errs)
+	assert.NoError(t, provider.applyRedeemURLParameters())
+
+	session, err := provider.Redeem(context.Background(), "https://app.example.com/oauth2/callback", "code1234", "")
+	assert.NoError(t, err)
+	assert.Equal(t, accessToken, session.AccessToken)
+	assert.Equal(t, "IdentityProvider", receivedQuery.Get("resource"))
+}
+
+func TestOIDCProviderRefreshSessionWithRedeemURLParameters(t *testing.T) {
+	idToken, _ := newSignedTestIDToken(defaultIDToken)
+	body, _ := json.Marshal(redeemTokenResponse{
+		AccessToken:  accessToken,
+		ExpiresIn:    10,
+		TokenType:    "Bearer",
+		RefreshToken: refreshToken,
+		IDToken:      idToken,
+	})
+
+	var receivedQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		receivedQuery = r.URL.Query()
+		rw.Header().Add("content-type", "application/json")
+		_, _ = rw.Write(body)
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	assert.NoError(t, err)
+
+	provider := newOIDCProvider(serverURL, false)
+	errs := provider.compileRedeemParams([]options.RedeemURLParameter{
+		{Name: "resource", Values: []string{"IdentityProvider"}},
+	})
+	assert.Empty(t, errs)
+	assert.NoError(t, provider.applyRedeemURLParameters())
+
+	existingSession := &sessions.SessionState{
+		AccessToken:  "old-access-token",
+		IDToken:      "old-id-token",
+		RefreshToken: refreshToken,
+	}
+
+	refreshed, err := provider.RefreshSession(context.Background(), existingSession)
+	assert.NoError(t, err)
+	assert.True(t, refreshed)
+	assert.Equal(t, "IdentityProvider", receivedQuery.Get("resource"))
+}
