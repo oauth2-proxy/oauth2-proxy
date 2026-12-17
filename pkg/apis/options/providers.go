@@ -118,6 +118,8 @@ type Provider struct {
 	AuthRequestResponseMode string `yaml:"authRequestResponseMode,omitempty"`
 	// RedeemURL is the token redemption endpoint
 	RedeemURL string `yaml:"redeemURL,omitempty"`
+	// RedeemURLParameters defines extra query parameters appended to the IdP token redemption/refresh URL
+	RedeemURLParameters []RedeemURLParameter `yaml:"redeemURLParameters,omitempty"`
 	// ProfileURL is the profile access endpoint
 	ProfileURL string `yaml:"profileURL,omitempty"`
 	// SkipClaimsFromProfileURL allows to skip request to Profile URL for resolving claims not present in id_token

@@ -589,4 +589,52 @@ injectResponseHeaders:
 			},
 		}))
 	})
+
+	It("should load provider redeemURLParameters in AlphaOptions", func() {
+		config := []byte(`
+providers:
+- id: custom
+  provider: oidc
+  redeemURLParameters:
+  - name: resourceServer
+    values:
+    - IdentityProvider
+  - name: resource
+    values:
+    - https://api1.example.com
+    - https://api2.example.com
+`)
+
+		By("Creating a config file")
+		configFile, err := os.CreateTemp("", "oauth2-proxy-test-alpha-redeem-params-file")
+		Expect(err).ToNot(HaveOccurred())
+		defer configFile.Close()
+
+		_, err = configFile.Write(config)
+		Expect(err).ToNot(HaveOccurred())
+		defer os.Remove(configFile.Name())
+
+		into := &AlphaOptions{}
+		Expect(LoadYAML(configFile.Name(), into)).To(Succeed())
+
+		Expect(into.Providers).To(Equal(Providers{
+			{
+				ID:   "custom",
+				Type: OIDCProvider,
+				RedeemURLParameters: []RedeemURLParameter{
+					{
+						Name:   "resourceServer",
+						Values: []string{"IdentityProvider"},
+					},
+					{
+						Name: "resource",
+						Values: []string{
+							"https://api1.example.com",
+							"https://api2.example.com",
+						},
+					},
+				},
+			},
+		}))
+	})
 })

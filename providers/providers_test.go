@@ -402,3 +402,64 @@ func TestEmailClaimCorrectlySet(t *testing.T) {
 		})
 	}
 }
+
+func TestRedeemURLParametersWithOIDCDiscovery(t *testing.T) {
+	g := NewWithT(t)
+
+	m, err := mockoidc.NewServer(nil)
+	g.Expect(err).ToNot(HaveOccurred())
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(m.Start(listener, nil)).To(Succeed())
+	defer func() {
+		g.Expect(m.Shutdown()).To(Succeed())
+	}()
+
+	providerConfig := options.Provider{
+		ID:           providerID,
+		Type:         options.OIDCProvider,
+		ClientID:     m.Config().ClientID,
+		ClientSecret: m.Config().ClientSecret,
+		OIDCConfig: options.OIDCOptions{
+			IssuerURL:      m.Issuer(),
+			AudienceClaims: []string{"aud"},
+		},
+		RedeemURLParameters: []options.RedeemURLParameter{
+			{
+				Name:   "resource",
+				Values: []string{"IdentityProvider"},
+			},
+		},
+	}
+
+	p, err := NewProvider(providerConfig)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(p.Data().RedeemURL.Query().Get("resource")).To(Equal("IdentityProvider"))
+	g.Expect(p.Data().RedeemURL.String()).To(HavePrefix(m.TokenEndpoint()))
+}
+
+func TestRedeemURLParametersWithDefaultProviderRedeemURL(t *testing.T) {
+	g := NewWithT(t)
+
+	origDefault := googleDefaultRedeemURL.String()
+
+	providerConfig := options.Provider{
+		ID:           providerID,
+		Type:         options.GoogleProvider,
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
+		RedeemURLParameters: []options.RedeemURLParameter{
+			{
+				Name:   "resource",
+				Values: []string{"IdentityProvider"},
+			},
+		},
+	}
+
+	p, err := NewProvider(providerConfig)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(p.Data().RedeemURL.Query().Get("resource")).To(Equal("IdentityProvider"))
+	// Ensure global default URL was not mutated
+	g.Expect(googleDefaultRedeemURL.String()).To(Equal(origDefault))
+}
