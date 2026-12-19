@@ -17,6 +17,17 @@ linters:
     - staticcheck
     - unconvert
     - unused
+  # Keep lint scope aligned with v2.11.4 while upgrading golangci-lint for Go 1.27.
+  settings:
+    goconst:
+      exclude-types:
+        - Call
+        - CompositeLit
+    gosec:
+      excludes:
+        - G124
+        - G407
+        - G710
   exclusions:
     generated: lax
     presets:
@@ -61,6 +72,10 @@ linters:
       - linters:
           - prealloc
         path: _test\.go
+      - linters:
+          - gosec
+        path: pkg/sessions/redis/redis_store\.go$
+        text: "G402:"
     paths:
       - third_party$
       - builtin$

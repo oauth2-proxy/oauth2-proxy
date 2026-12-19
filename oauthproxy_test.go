@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/mldsa"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
@@ -4620,4 +4623,136 @@ func TestIdTokenPlaceholderInSignOut(t *testing.T) {
 	newLocation := rw.Header().Values("Location")[0]
 
 	assert.Equal(t, "https://my-oidc-provider.example.com/sign_out_page?id_token_hint=eYjjjjjj.vvvv.ddd&post_logout_redirect_uri=https://my-app.example.com/", newLocation)
+}
+
+func TestOIDCCodeFlowWithMLDSA(t *testing.T) {
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+
+	pubJWK := jose.JSONWebKey{
+		Key:       key.Public(),
+		KeyID:     "mldsa-flow-key",
+		Algorithm: string(jose.MLDSA65),
+		Use:       "sig",
+	}
+	jwksBytes, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{pubJWK}})
+	require.NoError(t, err)
+
+	signer, err := jose.NewSigner(jose.SigningKey{
+		Algorithm: jose.MLDSA65,
+		Key: jose.JSONWebKey{
+			Key:       key,
+			KeyID:     "mldsa-flow-key",
+			Algorithm: string(jose.MLDSA65),
+		},
+	}, nil)
+	require.NoError(t, err)
+
+	var expectedNonce string
+	var idp *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(map[string]any{
+			"issuer":                                idp.URL,
+			"authorization_endpoint":                idp.URL + "/authorize",
+			"token_endpoint":                        idp.URL + "/token",
+			"jwks_uri":                              idp.URL + "/jwks",
+			"id_token_signing_alg_values_supported": []string{string(jose.MLDSA65)},
+		})
+	})
+	mux.HandleFunc("/jwks", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write(jwksBytes)
+	})
+	mux.HandleFunc("/token", func(rw http.ResponseWriter, req *http.Request) {
+		require.NoError(t, req.ParseForm())
+		require.Equal(t, "test-auth-code", req.Form.Get("code"))
+
+		now := time.Now()
+		payload, marshalErr := json.Marshal(map[string]any{
+			"iss":            idp.URL,
+			"sub":            "alice-sub",
+			"aud":            clientID,
+			"email":          "alice@example.com",
+			"email_verified": true,
+			"nonce":          expectedNonce,
+			"exp":            now.Add(time.Hour).Unix(),
+			"iat":            now.Unix(),
+		})
+		require.NoError(t, marshalErr)
+
+		jws, signErr := signer.Sign(payload)
+		require.NoError(t, signErr)
+		rawIDToken, serErr := jws.CompactSerialize()
+		require.NoError(t, serErr)
+
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(map[string]any{
+			"access_token": "test-access-token",
+			"token_type":   "Bearer",
+			"expires_in":   3600,
+			"id_token":     rawIDToken,
+		})
+	})
+	idp = httptest.NewServer(mux)
+	defer idp.Close()
+
+	opts := baseTestOptions()
+	opts.Cookie.Secure = false
+	opts.Providers[0].Type = options.OIDCProvider
+	opts.Providers[0].OIDCConfig.IssuerURL = idp.URL
+	opts.Providers[0].OIDCConfig.EnabledSigningAlgs = []string{string(jose.MLDSA65)}
+	opts.Providers[0].OIDCConfig.InsecureSkipNonce = ptr.To(false)
+	require.NoError(t, validation.Validate(opts))
+
+	proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+	require.NoError(t, err)
+
+	// Step 1: start the OIDC authorization code flow and capture CSRF cookie, state, and nonce.
+	startRW := httptest.NewRecorder()
+	startReq := httptest.NewRequest(http.MethodGet, "http://proxy.example.com/oauth2/start", nil)
+	proxy.ServeHTTP(startRW, startReq)
+	require.Equal(t, http.StatusFound, startRW.Code)
+
+	authURL, err := url.Parse(startRW.Header().Get("Location"))
+	require.NoError(t, err)
+	state := authURL.Query().Get("state")
+	expectedNonce = authURL.Query().Get("nonce")
+	require.NotEmpty(t, state)
+	require.NotEmpty(t, expectedNonce)
+
+	// Step 2: complete the callback so oauth2-proxy redeems the code, fetches the AKP JWKS,
+	// verifies the ML-DSA-65 ID token and nonce, and issues a session cookie.
+	cbRW := httptest.NewRecorder()
+	cbURL := "http://proxy.example.com/oauth2/callback?code=test-auth-code&state=" + url.QueryEscape(state)
+	cbReq := httptest.NewRequest(http.MethodGet, cbURL, nil)
+	for _, c := range startRW.Result().Cookies() {
+		cbReq.AddCookie(c)
+	}
+	proxy.ServeHTTP(cbRW, cbReq)
+	require.Equal(t, http.StatusFound, cbRW.Code)
+	require.Equal(t, "/", cbRW.Header().Get("Location"))
+
+	sessionCookies := cbRW.Result().Cookies()
+	require.NotEmpty(t, sessionCookies)
+
+	// Step 3: verify the established session works on an authenticated endpoint.
+	uiRW := httptest.NewRecorder()
+	uiReq := httptest.NewRequest(http.MethodGet, "http://proxy.example.com/oauth2/userinfo", nil)
+	for _, c := range sessionCookies {
+		if c.MaxAge >= 0 && c.Value != "" {
+			uiReq.AddCookie(c)
+		}
+	}
+	proxy.ServeHTTP(uiRW, uiReq)
+	require.Equal(t, http.StatusOK, uiRW.Code)
+
+	var userInfo struct {
+		User  string `json:"user"`
+		Email string `json:"email"`
+	}
+	require.NoError(t, json.Unmarshal(uiRW.Body.Bytes(), &userInfo))
+	assert.Equal(t, "alice-sub", userInfo.User)
+	assert.Equal(t, "alice@example.com", userInfo.Email)
 }

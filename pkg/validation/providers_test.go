@@ -45,6 +45,24 @@ var _ = Describe("Providers", func() {
 		},
 	}
 
+	validMLDSAOIDCSigningAlgorithmsProvider := options.Provider{
+		ID:           "ProviderIDMLDSAOIDCSigningAlgorithms",
+		ClientID:     "ClientID",
+		ClientSecret: "ClientSecret",
+		OIDCConfig: options.OIDCOptions{
+			EnabledSigningAlgs: []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"},
+		},
+	}
+
+	invalidMLDSAOIDCSigningAlgorithmProvider := options.Provider{
+		ID:           "ProviderIDInvalidMLDSAOIDCSigningAlgorithm",
+		ClientID:     "ClientID",
+		ClientSecret: "ClientSecret",
+		OIDCConfig: options.OIDCOptions{
+			EnabledSigningAlgs: []string{"ML-DSA-99"},
+		},
+	}
+
 	validLoginGovProvider := options.Provider{
 		Type:         "login.gov",
 		ID:           "ProviderIDLoginGov",
@@ -63,6 +81,7 @@ var _ = Describe("Providers", func() {
 	skipButtonAndMultipleProvidersMsg := "SkipProviderButton and multiple providers are mutually exclusive"
 	invalidOIDCSigningAlgorithmMsg := "provider ProviderIDInvalidOIDCSigningAlgorithms has invalid EnabledSigningAlgs entry \"invalid\""
 	invalidOIDCSigningAlgorithmCaseMsg := "provider ProviderIDInvalidOIDCSigningAlgorithmCase has invalid EnabledSigningAlgs entry \"rs256\""
+	invalidMLDSAOIDCSigningAlgorithmMsg := "provider ProviderIDInvalidMLDSAOIDCSigningAlgorithm has invalid EnabledSigningAlgs entry \"ML-DSA-99\""
 
 	DescribeTable("validateProviders",
 		func(o *validateProvidersTableInput) {
@@ -131,6 +150,22 @@ var _ = Describe("Providers", func() {
 				},
 			},
 			errStrings: []string{invalidOIDCSigningAlgorithmCaseMsg},
+		}),
+		Entry("with valid ML-DSA OIDC signing algorithms", &validateProvidersTableInput{
+			options: &options.Options{
+				Providers: options.Providers{
+					validMLDSAOIDCSigningAlgorithmsProvider,
+				},
+			},
+			errStrings: []string{},
+		}),
+		Entry("with an invalid ML-DSA OIDC signing algorithm", &validateProvidersTableInput{
+			options: &options.Options{
+				Providers: options.Providers{
+					invalidMLDSAOIDCSigningAlgorithmProvider,
+				},
+			},
+			errStrings: []string{invalidMLDSAOIDCSigningAlgorithmMsg},
 		}),
 	)
 })
