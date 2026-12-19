@@ -10,19 +10,22 @@ import (
 )
 
 var supportedOIDCSigningAlgorithms = map[jose.SignatureAlgorithm]struct{}{
-	jose.EdDSA: {},
-	jose.HS256: {},
-	jose.HS384: {},
-	jose.HS512: {},
-	jose.RS256: {},
-	jose.RS384: {},
-	jose.RS512: {},
-	jose.ES256: {},
-	jose.ES384: {},
-	jose.ES512: {},
-	jose.PS256: {},
-	jose.PS384: {},
-	jose.PS512: {},
+	jose.EdDSA:   {},
+	jose.HS256:   {},
+	jose.HS384:   {},
+	jose.HS512:   {},
+	jose.RS256:   {},
+	jose.RS384:   {},
+	jose.RS512:   {},
+	jose.ES256:   {},
+	jose.ES384:   {},
+	jose.ES512:   {},
+	jose.PS256:   {},
+	jose.PS384:   {},
+	jose.PS512:   {},
+	jose.MLDSA44: {},
+	jose.MLDSA65: {},
+	jose.MLDSA87: {},
 }
 
 // validateProviders is the initial validation migration for multiple providrers

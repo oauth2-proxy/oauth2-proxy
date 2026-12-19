@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/vscode/devcontainers/go:2-1.26
+FROM mcr.microsoft.com/vscode/devcontainers/go:2-1.27
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
