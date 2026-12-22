@@ -2101,6 +2101,39 @@ func TestProtectedResourceMetadataChallenge(t *testing.T) {
 			expectedHeader: `Bearer resource_metadata="https://public.example.com/.well-known/oauth-protected-resource"`,
 		},
 		{
+			name:         "forwarded host with a quote adds no header",
+			metadataURL:  metadataPath,
+			reverseProxy: true,
+			path:         "/test",
+			header: http.Header{
+				"Accept":           []string{applicationJSON},
+				"X-Forwarded-Host": []string{`evil.example.com", error="x`},
+			},
+			expectedCode:   http.StatusUnauthorized,
+			expectedHeader: "",
+		},
+		{
+			name:         "forwarded host with a port",
+			metadataURL:  metadataPath,
+			reverseProxy: true,
+			path:         "/test",
+			header: http.Header{
+				"Accept":           []string{applicationJSON},
+				"X-Forwarded-Host": []string{"public.example.com:8443"},
+			},
+			expectedCode:   http.StatusUnauthorized,
+			expectedHeader: `Bearer resource_metadata="http://public.example.com:8443/.well-known/oauth-protected-resource"`,
+		},
+		{
+			name:           "absolute URL ignores the forwarded host",
+			metadataURL:    "https://metadata.example.com" + metadataPath,
+			reverseProxy:   true,
+			path:           "/test",
+			header:         http.Header{"Accept": []string{applicationJSON}, "X-Forwarded-Host": []string{`bad"host`}},
+			expectedCode:   http.StatusUnauthorized,
+			expectedHeader: `Bearer resource_metadata="https://metadata.example.com/.well-known/oauth-protected-resource"`,
+		},
+		{
 			name:           "api route",
 			metadataURL:    metadataPath,
 			apiRoutes:      []string{"^/api"},
@@ -2149,6 +2182,32 @@ func TestProtectedResourceMetadataChallenge(t *testing.T) {
 
 			assert.Equal(t, tc.expectedCode, rw.Code)
 			assert.Equal(t, tc.expectedHeader, rw.Header().Get("WWW-Authenticate"))
+		})
+	}
+}
+
+func TestIsValidRequestHost(t *testing.T) {
+	for host, valid := range map[string]bool{
+		"api.example.com":        true,
+		"api.example.com:8443":   true,
+		"my_service":             true,
+		"10.0.0.1":               true,
+		"10.0.0.1:4180":          true,
+		"[2001:db8::1]":          true,
+		"[2001:db8::1]:4180":     true,
+		"":                       false,
+		`evil.example.com"`:      false,
+		`evil\example.com`:       false,
+		"evil.example.com x":     false,
+		"evil.example.com\t":     false,
+		"evil.example.com\r\n":   false,
+		"api.example.com:":       false,
+		"api.example.com:123456": false,
+		"user@api.example.com":   false,
+		"api.example.com/path":   false,
+	} {
+		t.Run(host, func(t *testing.T) {
+			assert.Equal(t, valid, isValidRequestHost(host))
 		})
 	}
 }

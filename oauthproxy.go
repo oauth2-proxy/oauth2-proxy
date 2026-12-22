@@ -1404,7 +1404,9 @@ func isAjax(req *http.Request) bool {
 // setProtectedResourceMetadataChallenge sets a WWW-Authenticate header that
 // points the client at the protected resource metadata (RFC 9728 section 5.1),
 // when --protected-resource-metadata-url is configured. A path is resolved
-// against the request's scheme and host.
+// against the request's scheme and host. The host can come from
+// X-Forwarded-Host, so a host that is not a plain hostname or IP address,
+// with an optional port, leaves the header out.
 func (p *OAuthProxy) setProtectedResourceMetadataChallenge(rw http.ResponseWriter, req *http.Request) {
 	if p.protectedResourceMetadataURL == nil {
 		return
@@ -1412,7 +1414,12 @@ func (p *OAuthProxy) setProtectedResourceMetadataChallenge(rw http.ResponseWrite
 
 	metadataURL := *p.protectedResourceMetadataURL
 	if metadataURL.Host == "" {
-		metadataURL.Host = requestutil.GetRequestHost(req)
+		host := requestutil.GetRequestHost(req)
+		if !isValidRequestHost(host) {
+			logger.Errorf("Not advertising protected resource metadata: invalid request host %q", host)
+			return
+		}
+		metadataURL.Host = host
 		metadataURL.Scheme = requestutil.GetRequestProto(req)
 		if metadataURL.Scheme == "" {
 			metadataURL.Scheme = schemeHTTP
@@ -1423,6 +1430,17 @@ func (p *OAuthProxy) setProtectedResourceMetadataChallenge(rw http.ResponseWrite
 	}
 
 	rw.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s"`, metadataURL.String()))
+}
+
+// requestHostPattern matches a hostname, an IPv4 address or a bracketed IPv6
+// address, with an optional port. None of these characters needs escaping in
+// an RFC 9110 quoted-string.
+var requestHostPattern = regexp.MustCompile(`^(?:[A-Za-z0-9_.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$`)
+
+// isValidRequestHost reports whether host is a hostname or IP address with an
+// optional port.
+func isValidRequestHost(host string) bool {
+	return requestHostPattern.MatchString(host)
 }
 
 // errorJSON returns the error code with an application/json mime type
