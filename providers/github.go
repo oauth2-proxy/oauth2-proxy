@@ -94,7 +94,9 @@ func makeGitHubHeader(accessToken string) http.Header {
 func (p *GitHubProvider) makeGitHubAPIEndpoint(endpoint string, params *url.Values) *url.URL {
 	basePath := p.ValidateURL.Path
 
-	re := regexp.MustCompile(`^/api/v\d+`)
+	// Keep any path prefix in front of the versioned API path, e.g. a Gitea or
+	// Forgejo instance served under https://example.com/code/api/v1
+	re := regexp.MustCompile(`^.*?/api/v\d+`)
 	match := re.FindString(p.ValidateURL.Path)
 	if match != "" {
 		basePath = match

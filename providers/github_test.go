@@ -620,3 +620,42 @@ func TestGitHubProvider_ValidateSessionWithUserEmails(t *testing.T) {
 	valid := p.ValidateSession(context.Background(), session)
 	assert.True(t, valid)
 }
+
+func TestGitHubProvider_makeGitHubAPIEndpoint(t *testing.T) {
+	testCases := map[string]struct {
+		validatePath string
+		expectedPath string
+	}{
+		"github.com": {
+			validatePath: "/",
+			expectedPath: "/user/orgs",
+		},
+		"enterprise server": {
+			validatePath: "/api/v3",
+			expectedPath: "/api/v3/user/orgs",
+		},
+		"gitea": {
+			validatePath: "/api/v1/user/emails",
+			expectedPath: "/api/v1/user/orgs",
+		},
+		"gitea under a path prefix": {
+			validatePath: "/code/api/v1/user/emails",
+			expectedPath: "/code/api/v1/user/orgs",
+		},
+		"enterprise server under a path prefix": {
+			validatePath: "/github/api/v3",
+			expectedPath: "/github/api/v3/user/orgs",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			p := testGitHubProvider("example.com", options.GitHubOptions{})
+			p.ValidateURL.Path = tc.validatePath
+
+			endpoint := p.makeGitHubAPIEndpoint("/user/orgs", nil)
+			assert.Equal(t, "example.com", endpoint.Host)
+			assert.Equal(t, tc.expectedPath, endpoint.Path)
+		})
+	}
+}
