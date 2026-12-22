@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3647](https://github.com/oauth2-proxy/oauth2-proxy/pull/3647) fix: keep the path prefix when building GitHub and Gitea API URLs, so Gitea and Forgejo served under a sub-path work (fixes [#3646](https://github.com/oauth2-proxy/oauth2-proxy/issues/3646)) (@seths10)
+
 # V7.15.6
 
 ## Release Highlights
