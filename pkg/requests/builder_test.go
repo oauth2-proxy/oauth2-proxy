@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/version"
 
@@ -64,6 +66,15 @@ var _ = Describe("Builder suite", func() {
 			})
 
 			assertRequestError(getBuilder, "context canceled")
+
+			It("wraps the underlying url.Error and context.Canceled", func() {
+				result := b.Do()
+				Expect(errors.Is(result.Error(), context.Canceled)).To(BeTrue())
+
+				var urlErr *url.Error
+				Expect(errors.As(result.Error(), &urlErr)).To(BeTrue())
+				Expect(urlErr.URL).To(Equal(serverAddr + "/json/path"))
+			})
 		})
 	})
 
