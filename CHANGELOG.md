@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3648](https://github.com/oauth2-proxy/oauth2-proxy/pull/3648) fix: redact `access_token` from token validation request error logs (@estevecastells)
+
 # V7.15.6
 
 ## Release Highlights

@@ -94,21 +94,21 @@ func (r *builder) Do() Result {
 func (r *builder) do() Result {
 	req, err := http.NewRequestWithContext(r.context, r.method, r.endpoint, r.body)
 	if err != nil {
-		r.result = &result{err: fmt.Errorf("error creating request: %v", err)}
+		r.result = &result{err: fmt.Errorf("error creating request: %w", err)}
 		return r.result
 	}
 	req.Header = r.header
 
 	resp, err := DefaultHTTPClient.Do(req)
 	if err != nil {
-		r.result = &result{err: fmt.Errorf("error performing request: %v", err)}
+		r.result = &result{err: fmt.Errorf("error performing request: %w", err)}
 		return r.result
 	}
 
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		r.result = &result{err: fmt.Errorf("error reading response body: %v", err)}
+		r.result = &result{err: fmt.Errorf("error reading response body: %w", err)}
 		return r.result
 	}
 
