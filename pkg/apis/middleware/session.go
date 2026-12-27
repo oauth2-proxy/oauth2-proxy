@@ -14,10 +14,11 @@ import (
 // SessionClaimMapping selects literal token claim names for session fields.
 // Empty fields default to sub, email, groups, and preferred_username respectively.
 type SessionClaimMapping struct {
-	User              string
-	Email             string
-	Groups            string
-	PreferredUsername string
+	User                 string
+	Email                string
+	Groups               string
+	PreferredUsername    string
+	AllowUnverifiedEmail bool
 }
 
 // TokenToSessionFunc takes a raw ID Token and converts it into a SessionState.
@@ -73,10 +74,10 @@ func CreateTokenToSessionFunc(verify VerifyFunc, mapping SessionClaimMapping) To
 			newSession.Email = newSession.User
 		}
 
-		// Ensure email is verified
+		// Ensure email is verified unless explicitly skipped by configuration
 		// If the email is not verified, return an error
 		// If the email_verified claim is missing, assume it is verified
-		if !ptr.Deref(verified, true) {
+		if !mapping.AllowUnverifiedEmail && !ptr.Deref(verified, true) {
 			return nil, fmt.Errorf("email in id_token (%s) isn't verified", newSession.Email)
 		}
 
