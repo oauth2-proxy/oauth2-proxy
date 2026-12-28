@@ -4,6 +4,7 @@ import (
 	"fmt"
 	mathrand "math/rand"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +209,56 @@ func Test_joinCookies_withUnderlineSuffix(t *testing.T) {
 			joinedCookie, err := joinCookies(splitCookies, cookieName)
 			assert.NoError(t, err)
 			assert.Equal(t, cookieName, joinedCookie.Name)
+		})
+	}
+}
+
+func Test_SessionStoreClearEscapesCookieName(t *testing.T) {
+	testCases := []struct {
+		name      string
+		cookie    string
+		incoming  []string
+		wantClear []string
+	}{
+		{
+			name:      "dot is matched literally",
+			cookie:    "app.auth",
+			incoming:  []string{"app.auth", "app.auth_0", "appXauth"},
+			wantClear: []string{"app.auth", "app.auth_0"},
+		},
+		{
+			name:      "plus is matched literally",
+			cookie:    "app+auth",
+			incoming:  []string{"app+auth", "app+auth_1", "apppauth"},
+			wantClear: []string{"app+auth", "app+auth_1"},
+		},
+		{
+			name:      "pipe is matched literally",
+			cookie:    "app|session",
+			incoming:  []string{"app|session", "app", "session"},
+			wantClear: []string{"app|session"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &SessionStore{
+				Cookie: &options.Cookie{
+					Name: tc.cookie,
+					Path: "/",
+				},
+			}
+			req := httptest.NewRequest(http.MethodGet, "https://example.test/oauth2/sign_out", nil)
+			for _, name := range tc.incoming {
+				req.AddCookie(&http.Cookie{Name: name, Value: "val"})
+			}
+			rec := httptest.NewRecorder()
+			assert.NoError(t, store.Clear(rec, req))
+			var got []string
+			for _, c := range rec.Result().Cookies() {
+				got = append(got, c.Name)
+			}
+			assert.Equal(t, tc.wantClear, got)
 		})
 	}
 }
