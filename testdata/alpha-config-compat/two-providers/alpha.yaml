@@ -1,0 +1,13 @@
+providers:
+  - id: first
+    provider: oidc
+    clientID: first
+    clientSecret: secret
+    oidcConfig:
+      issuerURL: http://first.example.com
+  - id: second
+    provider: github
+    clientID: second
+    clientSecret: secret
+    githubConfig:
+      org: example

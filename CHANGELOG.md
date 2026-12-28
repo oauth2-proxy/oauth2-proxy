@@ -4,9 +4,20 @@
 
 ## Important Notes
 
+- Alpha Config: legacy options can be used together with `--alpha-config`
+    - Each section of the alpha config (`upstreamConfig`, `injectRequestHeaders` / `injectResponseHeaders`, `server`, `metricsServer`, `providers`) is configured either by the alpha config or by legacy options. A section that is missing from the alpha config can now be configured by legacy flags or config file options instead of failing at startup.
+    - Legacy options set by flag or config file for a section that the alpha config contains still stop OAuth2 Proxy from starting, now with an error naming each option.
+    - Legacy environment variables for these sections do not configure a section on their own when using `--alpha-config`. As before, they are ignored, and OAuth2 Proxy now logs a warning for each of them. They only apply to a section that legacy flags or config file options configure.
+    - `--convert-config-to-alpha` can be combined with `--alpha-config` to print the resulting alpha config. Its output now escapes dollar signs, so that values containing a `$` are no longer substituted when the output is loaded.
+    - Read the docs [here](https://oauth2-proxy.github.io/oauth2-proxy/configuration/alpha-config#legacy-options-in-alpha-configuration)
+- Alpha Config: `audienceClaims` set for the first provider are no longer applied to other providers that do not set `audienceClaims`.
+- Alpha Config: the alpha config accepts a `version`. The only version is `v1alpha1`, which is also assumed when no version is given.
+
 ## Breaking Changes
 
 ## Changes since v7.15.6
+
+- [#3651](https://github.com/oauth2-proxy/oauth2-proxy/pull/3651) feat(config): support coexistens of alpha config with legacy options (@tuunit)
 
 # V7.15.6
 

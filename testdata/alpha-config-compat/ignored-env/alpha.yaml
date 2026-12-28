@@ -1,0 +1,10 @@
+upstreamConfig:
+  upstreams:
+    - id: httpbin
+      path: /
+      uri: http://httpbin
+providers:
+  - id: oidc
+    provider: oidc
+    clientID: yaml-client
+    clientSecret: secret

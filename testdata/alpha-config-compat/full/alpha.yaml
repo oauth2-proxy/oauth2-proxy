@@ -1,0 +1,61 @@
+upstreamConfig:
+  proxyRawPath: true
+  upstreams:
+    - id: first
+      path: /first
+      uri: http://first
+      passHostHeader: false
+      timeout: 10s
+    - id: second
+      path: /second
+      uri: http://second
+    - id: static
+      path: /static
+      static: true
+      staticCode: 204
+injectRequestHeaders:
+  - name: X-Forwarded-User
+    values:
+      - claimSource:
+          claim: user
+  - name: Authorization
+    preserveRequestValue: true
+    values:
+      - claimSource:
+          claim: user
+          prefix: "Basic "
+          basicAuthPassword:
+            value: c3VwZXItc2VjcmV0LXBhc3N3b3Jk
+injectResponseHeaders:
+  - name: X-Auth-Request-Email
+    values:
+      - claimSource:
+          claim: email
+server:
+  bindAddress: 0.0.0.0:4180
+  secureBindAddress: 0.0.0.0:4443
+  tls:
+    key:
+      fromFile: /etc/tls/tls.key
+    cert:
+      fromFile: /etc/tls/tls.crt
+    minVersion: TLS1.3
+metricsServer:
+  bindAddress: 0.0.0.0:9100
+providers:
+  - id: oidc
+    provider: oidc
+    clientID: oauth2-proxy
+    clientSecret: secret
+    scope: openid email
+    allowedGroups:
+      - admins
+    loginURLParameters:
+      - name: prompt
+        default:
+          - login
+    oidcConfig:
+      issuerURL: http://dex.localtest.me:5556/dex
+      audienceClaims:
+        - azp
+      insecureSkipNonce: false

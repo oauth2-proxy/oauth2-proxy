@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/validation"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/version"
 	"github.com/spf13/pflag"
-	"go.yaml.in/yaml/v4"
 )
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 
 	config := configFlagSet.String("config", "", "path to config file")
 	alphaConfig := configFlagSet.String("alpha-config", "", "path to alpha config file (use at your own risk - the structure in this config file may change between minor releases)")
-	convertConfig := configFlagSet.Bool("convert-config-to-alpha", false, "if true, the proxy will load configuration as normal and convert existing configuration to the alpha config structure, and print it to stdout")
+	convertConfig := configFlagSet.Bool("convert-config-to-alpha", false, "if true, the proxy will load configuration as normal and print all options that are part of the alpha config structure to stdout.")
 	showVersion := configFlagSet.Bool("version", false, "print version string")
 	configTest := configFlagSet.Bool("config-test", false, "test the configuration and exit")
 	configFlagSet.Parse(os.Args[1:])
@@ -34,12 +34,13 @@ func main() {
 		return
 	}
 
-	if *convertConfig && *alphaConfig != "" {
-		logger.Fatal("cannot use alpha-config and convert-config-to-alpha together")
-	}
-
 	if *configTest && *convertConfig {
 		logger.Fatal("cannot use config-test and convert-config-to-alpha together")
+	}
+
+	if *convertConfig {
+		// Only the converted configuration may be written to stdout
+		logger.SetOutput(os.Stderr)
 	}
 
 	opts, err := loadConfiguration(*config, *alphaConfig, configFlagSet, os.Args[1:])
@@ -57,7 +58,10 @@ func main() {
 	}
 
 	if *convertConfig {
-		if err := printConvertedConfig(opts); err != nil {
+		if opts.LegacyPreferEmailToUser {
+			logger.Printf("WARNING: prefer-email-to-user also uses the user name of htpasswd users as their email. The alpha config has no option for this, it is lost when the headers are configured by the alpha config.")
+		}
+		if err := printConvertedConfig(opts, os.Stdout); err != nil {
 			logger.Fatalf("ERROR: could not convert config: %v", err)
 		}
 		return
@@ -79,19 +83,22 @@ func main() {
 }
 
 // loadConfiguration will load in the user's configuration.
-// It will either load the alpha configuration (if alphaConfig is given)
-// or the legacy configuration.
+// The legacy configuration is always loaded. If an alpha configuration is
+// given, each of its sections replaces the legacy options for that section.
 func loadConfiguration(config, yamlConfig string, extraFlags *pflag.FlagSet, args []string) (*options.Options, error) {
-	opts, err := loadLegacyOptions(config, extraFlags, args)
+	opts, legacySources, err := loadLegacyOptions(config, extraFlags, args)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load legacy options: %w", err)
 	}
 
 	if yamlConfig != "" {
-		logger.Printf("WARNING: You are using alpha configuration. The structure in this configuration file may change without notice. You MUST remove conflicting options from your existing configuration.")
-		opts, err = loadYamlOptions(yamlConfig, config, extraFlags, args)
+		logger.Printf("WARNING: You are using alpha configuration. The structure in this configuration file may change without notice.")
+		warnings, err := options.LoadAlphaConfig(yamlConfig, opts, legacySources)
+		for _, warning := range warnings {
+			logger.Printf("WARNING: %s", warning)
+		}
 		if err != nil {
-			return nil, fmt.Errorf("failed to load yaml options: %w", err)
+			return nil, fmt.Errorf("failed to load alpha options: %w", err)
 		}
 	}
 
@@ -101,82 +108,38 @@ func loadConfiguration(config, yamlConfig string, extraFlags *pflag.FlagSet, arg
 }
 
 // loadLegacyOptions loads the old toml options using the legacy flagset
-// and legacy options struct.
-func loadLegacyOptions(config string, extraFlags *pflag.FlagSet, args []string) (*options.Options, error) {
+// and legacy options struct. Alongside the converted options it returns the
+// legacy options that were explicitly set by the user.
+func loadLegacyOptions(config string, extraFlags *pflag.FlagSet, args []string) (*options.Options, options.LegacySources, error) {
 	optionsFlagSet := options.NewLegacyFlagSet()
 	optionsFlagSet.AddFlagSet(extraFlags)
 	if err := optionsFlagSet.Parse(args); err != nil {
-		return nil, fmt.Errorf("failed to parse flags: %v", err)
+		return nil, nil, fmt.Errorf("failed to parse flags: %v", err)
 	}
 
 	legacyOpts := options.NewLegacyOptions()
-	if err := options.Load(config, optionsFlagSet, legacyOpts); err != nil {
-		return nil, fmt.Errorf("failed to load config: %v", err)
+	legacySources, err := options.Load(config, optionsFlagSet, legacyOpts)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to load config: %v", err)
 	}
 
 	opts, err := legacyOpts.ToOptions()
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert config: %v", err)
+		return nil, nil, fmt.Errorf("failed to convert config: %v", err)
 	}
 
-	return opts, nil
-}
-
-// loadYamlOptions loads the old style config excluding options converted to
-// the new alpha format, then merges the alpha options, loaded from YAML,
-// into the core configuration.
-func loadYamlOptions(yamlConfig, config string, extraFlags *pflag.FlagSet, args []string) (*options.Options, error) {
-	opts, err := loadOptions(config, extraFlags, args)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load core options: %v", err)
-	}
-
-	alphaOpts := options.NewAlphaOptions(opts)
-	if err := options.LoadYAML(yamlConfig, alphaOpts); err != nil {
-		return nil, fmt.Errorf("failed to load alpha options: %v", err)
-	}
-
-	alphaOpts.MergeOptionsWithDefaults(opts)
-	return opts, nil
-}
-
-// loadOptions loads the configuration using the old style format into the
-// core options.Options struct.
-// This means that none of the options that have been converted to alpha config
-// will be loaded using this method.
-func loadOptions(config string, extraFlags *pflag.FlagSet, args []string) (*options.Options, error) {
-	optionsFlagSet := options.NewLegacyFlagSet()
-	optionsFlagSet.AddFlagSet(extraFlags)
-	if err := optionsFlagSet.Parse(args); err != nil {
-		return nil, fmt.Errorf("failed to parse flags: %v", err)
-	}
-
-	opts := options.NewLegacyOptions()
-	if err := options.Load(config, optionsFlagSet, opts); err != nil {
-		return nil, fmt.Errorf("failed to load config: %v", err)
-	}
-
-	return opts.ToOptions()
+	return opts, legacySources, nil
 }
 
 // printConvertedConfig extracts alpha options from the loaded configuration
-// and renders these to stdout in YAML format.
-func printConvertedConfig(opts *options.Options) error {
-	alphaConfig := options.NewAlphaOptions(opts)
-
-	// Generic interface for loading arbitrary yaml structure
-	var buffer map[string]interface{}
-
-	if err := options.Decode(alphaConfig, &buffer); err != nil {
-		return fmt.Errorf("unable to decode alpha config into interface: %w", err)
-	}
-
-	data, err := yaml.Marshal(buffer)
+// and renders these to the writer in YAML format.
+func printConvertedConfig(opts *options.Options, out io.Writer) error {
+	data, err := options.MarshalAlphaConfig(opts)
 	if err != nil {
-		return fmt.Errorf("unable to marshal config: %v", err)
+		return err
 	}
 
-	if _, err := os.Stdout.Write(data); err != nil {
+	if _, err := out.Write(data); err != nil {
 		return fmt.Errorf("unable to write output: %v", err)
 	}
 

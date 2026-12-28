@@ -1,0 +1,190 @@
+{
+  "UpstreamConfig": {
+    "ProxyRawPath": false,
+    "Upstreams": null
+  },
+  "InjectRequestHeaders": null,
+  "InjectResponseHeaders": null,
+  "Server": {
+    "BindAddress": "",
+    "SecureBindAddress": "",
+    "TLS": null
+  },
+  "MetricsServer": {
+    "BindAddress": "",
+    "SecureBindAddress": "",
+    "TLS": null
+  },
+  "Providers": [
+    {
+      "ClientID": "first",
+      "ClientSecret": "secret",
+      "ClientSecretFile": "",
+      "KeycloakConfig": {
+        "Groups": null,
+        "Roles": null
+      },
+      "AzureConfig": {
+        "Tenant": "common",
+        "GraphGroupField": ""
+      },
+      "MicrosoftEntraIDConfig": {
+        "AllowedTenants": null,
+        "FederatedTokenAuth": false
+      },
+      "ADFSConfig": {
+        "SkipScope": false
+      },
+      "BitbucketConfig": {
+        "Team": "",
+        "Workspace": "",
+        "Repository": ""
+      },
+      "GitHubConfig": {
+        "Org": "",
+        "Team": "",
+        "Repo": "",
+        "Token": "",
+        "Users": null
+      },
+      "GitLabConfig": {
+        "Group": null,
+        "Projects": null
+      },
+      "GoogleConfig": {
+        "Groups": null,
+        "AdminEmail": "",
+        "ServiceAccountJSON": "",
+        "UseApplicationDefaultCredentials": false,
+        "TargetPrincipal": "",
+        "UseOrganizationID": false,
+        "AdminAPIUserScope": ""
+      },
+      "OIDCConfig": {
+        "IssuerURL": "http://first.example.com",
+        "InsecureAllowUnverifiedEmail": false,
+        "InsecureSkipIssuerVerification": null,
+        "InsecureSkipNonce": true,
+        "SkipDiscovery": false,
+        "JwksURL": "",
+        "PublicKeyFiles": null,
+        "EmailClaim": "email",
+        "GroupsClaim": "groups",
+        "UserIDClaim": "email",
+        "AudienceClaims": [
+          "aud"
+        ],
+        "ExtraAudiences": [],
+        "EnabledSigningAlgs": null
+      },
+      "LoginGovConfig": {
+        "JWTKey": "",
+        "JWTKeyFile": "",
+        "PubJWKURL": ""
+      },
+      "ID": "first",
+      "Type": "oidc",
+      "Name": "",
+      "CAFiles": null,
+      "UseSystemTrustStore": false,
+      "LoginURL": "",
+      "LoginURLParameters": null,
+      "AuthRequestResponseMode": "",
+      "RedeemURL": "",
+      "ProfileURL": "",
+      "SkipClaimsFromProfileURL": false,
+      "ProtectedResource": "",
+      "ValidateURL": "",
+      "Scope": "",
+      "AllowedGroups": null,
+      "CodeChallengeMethod": "",
+      "AdditionalClaims": null,
+      "BackendLogoutURL": ""
+    },
+    {
+      "ClientID": "second",
+      "ClientSecret": "secret",
+      "ClientSecretFile": "",
+      "KeycloakConfig": {
+        "Groups": null,
+        "Roles": null
+      },
+      "AzureConfig": {
+        "Tenant": "",
+        "GraphGroupField": ""
+      },
+      "MicrosoftEntraIDConfig": {
+        "AllowedTenants": null,
+        "FederatedTokenAuth": false
+      },
+      "ADFSConfig": {
+        "SkipScope": false
+      },
+      "BitbucketConfig": {
+        "Team": "",
+        "Workspace": "",
+        "Repository": ""
+      },
+      "GitHubConfig": {
+        "Org": "example",
+        "Team": "",
+        "Repo": "",
+        "Token": "",
+        "Users": null
+      },
+      "GitLabConfig": {
+        "Group": null,
+        "Projects": null
+      },
+      "GoogleConfig": {
+        "Groups": null,
+        "AdminEmail": "",
+        "ServiceAccountJSON": "",
+        "UseApplicationDefaultCredentials": false,
+        "TargetPrincipal": "",
+        "UseOrganizationID": false,
+        "AdminAPIUserScope": ""
+      },
+      "OIDCConfig": {
+        "IssuerURL": "",
+        "InsecureAllowUnverifiedEmail": false,
+        "InsecureSkipIssuerVerification": null,
+        "InsecureSkipNonce": true,
+        "SkipDiscovery": false,
+        "JwksURL": "",
+        "PublicKeyFiles": null,
+        "EmailClaim": "email",
+        "GroupsClaim": "groups",
+        "UserIDClaim": "email",
+        "AudienceClaims": [
+          "aud"
+        ],
+        "ExtraAudiences": null,
+        "EnabledSigningAlgs": null
+      },
+      "LoginGovConfig": {
+        "JWTKey": "",
+        "JWTKeyFile": "",
+        "PubJWKURL": ""
+      },
+      "ID": "second",
+      "Type": "github",
+      "Name": "",
+      "CAFiles": null,
+      "UseSystemTrustStore": false,
+      "LoginURL": "",
+      "LoginURLParameters": null,
+      "AuthRequestResponseMode": "",
+      "RedeemURL": "",
+      "ProfileURL": "",
+      "SkipClaimsFromProfileURL": false,
+      "ProtectedResource": "",
+      "ValidateURL": "",
+      "Scope": "",
+      "AllowedGroups": null,
+      "CodeChallengeMethod": "",
+      "AdditionalClaims": null,
+      "BackendLogoutURL": ""
+    }
+  ]
+}

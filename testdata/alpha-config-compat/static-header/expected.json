@@ -1,0 +1,118 @@
+{
+  "UpstreamConfig": {
+    "ProxyRawPath": false,
+    "Upstreams": null
+  },
+  "InjectRequestHeaders": [
+    {
+      "Name": "X-Static",
+      "PreserveRequestValue": false,
+      "InsecureSkipHeaderNormalization": null,
+      "Values": [
+        {
+          "Value": "YzNSaGRHbGo=",
+          "FromEnv": "",
+          "FromFile": ""
+        }
+      ]
+    }
+  ],
+  "InjectResponseHeaders": null,
+  "Server": {
+    "BindAddress": "",
+    "SecureBindAddress": "",
+    "TLS": null
+  },
+  "MetricsServer": {
+    "BindAddress": "",
+    "SecureBindAddress": "",
+    "TLS": null
+  },
+  "Providers": [
+    {
+      "ClientID": "",
+      "ClientSecret": "",
+      "ClientSecretFile": "",
+      "KeycloakConfig": {
+        "Groups": null,
+        "Roles": null
+      },
+      "AzureConfig": {
+        "Tenant": "common",
+        "GraphGroupField": ""
+      },
+      "MicrosoftEntraIDConfig": {
+        "AllowedTenants": null,
+        "FederatedTokenAuth": false
+      },
+      "ADFSConfig": {
+        "SkipScope": false
+      },
+      "BitbucketConfig": {
+        "Team": "",
+        "Workspace": "",
+        "Repository": ""
+      },
+      "GitHubConfig": {
+        "Org": "",
+        "Team": "",
+        "Repo": "",
+        "Token": "",
+        "Users": null
+      },
+      "GitLabConfig": {
+        "Group": null,
+        "Projects": null
+      },
+      "GoogleConfig": {
+        "Groups": null,
+        "AdminEmail": "",
+        "ServiceAccountJSON": "",
+        "UseApplicationDefaultCredentials": false,
+        "TargetPrincipal": "",
+        "UseOrganizationID": false,
+        "AdminAPIUserScope": ""
+      },
+      "OIDCConfig": {
+        "IssuerURL": "",
+        "InsecureAllowUnverifiedEmail": false,
+        "InsecureSkipIssuerVerification": null,
+        "InsecureSkipNonce": true,
+        "SkipDiscovery": false,
+        "JwksURL": "",
+        "PublicKeyFiles": null,
+        "EmailClaim": "email",
+        "GroupsClaim": "groups",
+        "UserIDClaim": "email",
+        "AudienceClaims": [
+          "aud"
+        ],
+        "ExtraAudiences": [],
+        "EnabledSigningAlgs": null
+      },
+      "LoginGovConfig": {
+        "JWTKey": "",
+        "JWTKeyFile": "",
+        "PubJWKURL": ""
+      },
+      "ID": "",
+      "Type": "google",
+      "Name": "",
+      "CAFiles": null,
+      "UseSystemTrustStore": false,
+      "LoginURL": "",
+      "LoginURLParameters": null,
+      "AuthRequestResponseMode": "",
+      "RedeemURL": "",
+      "ProfileURL": "",
+      "SkipClaimsFromProfileURL": false,
+      "ProtectedResource": "",
+      "ValidateURL": "",
+      "Scope": "",
+      "AllowedGroups": null,
+      "CodeChallengeMethod": "",
+      "AdditionalClaims": null,
+      "BackendLogoutURL": ""
+    }
+  ]
+}
