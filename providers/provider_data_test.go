@@ -661,3 +661,14 @@ func TestProviderData_loginURLParameters(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderDataSessionClaimMapping(t *testing.T) {
+	p := &ProviderData{
+		GroupsClaim:          "roles",
+		AllowUnverifiedEmail: true,
+	}
+
+	mapping := p.SessionClaimMapping()
+	assert.Equal(t, "roles", mapping.Groups)
+	assert.True(t, mapping.AllowUnverifiedEmail)
+}

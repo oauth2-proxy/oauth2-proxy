@@ -158,10 +158,11 @@ func (p *ProviderData) CreateSessionFromToken(ctx context.Context, token string)
 	return nil, ErrNotImplemented
 }
 
-// SessionClaimMapping returns the generic bearer session mapping, inheriting only
-// the provider's groups claim and leaving other fields at their bearer defaults.
+// SessionClaimMapping returns the generic bearer session mapping, inheriting the
+// provider's groups claim and unverified email setting.
 func (p *ProviderData) SessionClaimMapping() middleware.SessionClaimMapping {
 	return middleware.SessionClaimMapping{
-		Groups: p.GroupsClaim,
+		Groups:               p.GroupsClaim,
+		AllowUnverifiedEmail: p.AllowUnverifiedEmail,
 	}
 }

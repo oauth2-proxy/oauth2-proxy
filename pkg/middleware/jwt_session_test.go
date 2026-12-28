@@ -761,6 +761,22 @@ Nnc3a3lGVWFCNUMxQnNJcnJMTWxka1dFaHluYmI4Ongtb2F1dGgtYmFzaWM=`
 				mapping:     middlewareapi.SessionClaimMapping{Email: "mail"},
 				expectedErr: errors.New("email in id_token (custom@example.com) isn't verified"),
 			}),
+			Entry("with an unverified email when AllowUnverifiedEmail is true", tokenToSessionTableInput{
+				idToken: jwt.MapClaims{
+					"iss":            "https://issuer.example.com",
+					"aud":            "asdf1234",
+					"exp":            expiresFuture.Unix(),
+					"sub":            "subject",
+					"email":          "unverified@example.com",
+					"email_verified": false,
+				},
+				mapping: middlewareapi.SessionClaimMapping{
+					AllowUnverifiedEmail: true,
+				},
+				expectedUser:    "subject",
+				expectedEmail:   "unverified@example.com",
+				expectedExpires: &expiresFuture,
+			}),
 		)
 	})
 })
