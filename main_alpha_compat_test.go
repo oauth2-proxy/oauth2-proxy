@@ -20,6 +20,7 @@ import (
 // for v7.15.6, with the alpha options that v7.15.6 loads it into stored in
 // expected.json. Do not regenerate expected.json from newer code: a case that
 // fails means that existing deployments would behave differently.
+// The only exception is SecretSource.FromEnv, which was removed on purpose.
 var _ = Describe("Alpha configuration compatibility with v7.15.6 (remove with v8)", func() {
 	const testdata = "testdata/alpha-config-compat"
 

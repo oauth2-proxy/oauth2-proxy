@@ -21,6 +21,10 @@
 
 ## Breaking Changes
 
+- Alpha Config: the option `fromEnv` of secrets (`secretSource`, `basicAuthPassword` and the TLS `key` and `cert`) was removed. OAuth2 Proxy does not start when an alpha config contains it.
+    - Use `value` with an environment variable instead: replace `fromEnv: MY_SECRET` with `value: "${MY_SECRET}"`.
+    - Use `fromFile` for values with multiple lines, such as TLS keys and certificates in PEM format. Their line breaks are not kept when they are substituted into the YAML file.
+
 ## Changes since v7.15.6
 
 - [#3651](https://github.com/oauth2-proxy/oauth2-proxy/pull/3651) feat(config): support coexistens of alpha config with legacy options (@tuunit)

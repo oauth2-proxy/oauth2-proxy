@@ -555,6 +555,11 @@ providers:
 		})
 	})
 
+	It("rejects the removed option fromEnv of secrets", func() {
+		_, err := load(input{alphaConfig: "cookie:\n  secret:\n    fromEnv: COOKIE_SECRET\n"})
+		Expect(err).To(MatchError(ContainSubstring("invalid keys: fromEnv")))
+	})
+
 	Context("with a version in the alpha config", func() {
 		It("loads the current version", func() {
 			opts := mustLoad(input{alphaConfig: "version: v1alpha1\n" + staticHeader})

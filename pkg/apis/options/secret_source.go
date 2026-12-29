@@ -11,9 +11,6 @@ type SecretSource struct {
 	// Value expects a base64 encoded string value.
 	Value []byte `yaml:"value,omitempty"`
 
-	// FromEnv expects the name of an environment variable.
-	FromEnv string `yaml:"fromEnv,omitempty"`
-
 	// FromFile expects a path to a file containing the secret value.
 	FromFile string `yaml:"fromFile,omitempty"`
 }
@@ -23,11 +20,6 @@ type SecretSource struct {
 func (ss *SecretSource) GetRawSecretValue() ([]byte, error) {
 	if len(ss.Value) > 0 {
 		return ss.Value, nil
-	}
-
-	if ss.FromEnv != "" {
-		envValue := os.Getenv(ss.FromEnv)
-		return []byte(envValue), nil
 	}
 
 	if ss.FromFile != "" {
@@ -54,17 +46,12 @@ func (ss *SecretSource) MarshalYAML() (interface{}, error) {
 		}, nil
 	}
 
-	value, err := ss.GetRawSecretValue()
-	if err != nil {
-		return nil, fmt.Errorf("error getting raw secret value for marshaling: %w", err)
-	}
-
-	if len(value) == 0 {
+	if len(ss.Value) == 0 {
 		return map[string]string{}, nil
 	}
 
 	return map[string]string{
-		"value": string(value),
+		"value": string(ss.Value),
 	}, nil
 }
 

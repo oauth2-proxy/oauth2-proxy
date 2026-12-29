@@ -129,7 +129,7 @@ var _ = Describe("Headers", func() {
 				validHeader1,
 			},
 			expectedMsgs: []string{
-				"invalid header \"With-Invalid-Secret\": invalid values: multiple values specified for secret source: specify either value, fromEnv of fromFile",
+				"invalid header \"With-Invalid-Secret\": invalid values: multiple values specified for secret source: specify either value or fromFile",
 			},
 		}),
 		Entry("with a header with invalid basicAuthPassword source", validateHeaderTableInput{
@@ -141,7 +141,7 @@ var _ = Describe("Headers", func() {
 							ClaimSource: &options.ClaimSource{
 								Claim: "user",
 								BasicAuthPassword: &options.SecretSource{
-									FromEnv: "UNKNOWN_ENV",
+									FromFile: "invalidFile",
 								},
 							},
 						},
@@ -150,7 +150,7 @@ var _ = Describe("Headers", func() {
 				validHeader1,
 			},
 			expectedMsgs: []string{
-				"invalid header \"With-Invalid-Basic-Auth\": invalid values: invalid basicAuthPassword: error loading secret from environent: no value for for key \"UNKNOWN_ENV\"",
+				"invalid header \"With-Invalid-Basic-Auth\": invalid values: invalid basicAuthPassword: error loadig secret from file: stat invalidFile: no such file or directory",
 			},
 		}),
 	)

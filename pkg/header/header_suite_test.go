@@ -23,8 +23,6 @@ func TestHeaderSuite(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
-	os.Setenv("SECRET_ENV", "super-secret-env")
-
 	dir, err := os.MkdirTemp("", "oauth2-proxy-header-suite")
 	Expect(err).ToNot(HaveOccurred())
 	Expect(os.WriteFile(path.Join(dir, "secret-file"), []byte("super-secret-file"), 0644)).To(Succeed())
@@ -32,6 +30,5 @@ var _ = BeforeSuite(func() {
 })
 
 var _ = AfterSuite(func() {
-	os.Unsetenv("SECRET_ENV")
 	Expect(os.RemoveAll(filesDir)).To(Succeed())
 })

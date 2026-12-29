@@ -69,7 +69,6 @@
           "Prefix": "Basic ",
           "BasicAuthPassword": {
             "Value": "YzNWd1pYSXRjMlZqY21WMExYQmhjM04zYjNKaw==",
-            "FromEnv": "",
             "FromFile": ""
           }
         }
@@ -96,12 +95,10 @@
     "TLS": {
       "Key": {
         "Value": null,
-        "FromEnv": "",
         "FromFile": "/etc/tls/tls.key"
       },
       "Cert": {
         "Value": null,
-        "FromEnv": "",
         "FromFile": "/etc/tls/tls.crt"
       },
       "MinVersion": "TLS1.3",

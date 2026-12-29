@@ -71,29 +71,6 @@ var _ = Describe("Injector Suite", func() {
 				},
 				expectedErr: nil,
 			}),
-			Entry("with a static valued header from env", newInjectorTableInput{
-				headers: []options.Header{
-					{
-						Name: "Secret",
-						Values: []options.HeaderValue{
-							{
-								SecretSource: &options.SecretSource{
-									FromEnv: "SECRET_ENV",
-								},
-							},
-						},
-					},
-				},
-				initialHeaders: http.Header{
-					"foo": []string{"bar", "baz"},
-				},
-				session: &sessionsapi.SessionState{},
-				expectedHeaders: http.Header{
-					"foo":    []string{"bar", "baz"},
-					"Secret": []string{"super-secret-env"},
-				},
-				expectedErr: nil,
-			}),
 			Entry("with a claim valued header", newInjectorTableInput{
 				headers: []options.Header{
 					{
@@ -277,7 +254,7 @@ var _ = Describe("Injector Suite", func() {
 									Claim: "id_token",
 								},
 								SecretSource: &options.SecretSource{
-									FromEnv: "SECRET_ENV",
+									Value: []byte("super-secret"),
 								},
 							},
 						},
@@ -299,7 +276,7 @@ var _ = Describe("Injector Suite", func() {
 						Values: []options.HeaderValue{
 							{
 								SecretSource: &options.SecretSource{
-									FromEnv:  "SECRET_ENV",
+									Value:    []byte("super-secret"),
 									FromFile: "secret-file",
 								},
 							},
@@ -311,7 +288,7 @@ var _ = Describe("Injector Suite", func() {
 				},
 				session:         &sessionsapi.SessionState{},
 				expectedHeaders: nil,
-				expectedErr:     errors.New("error building injector for header \"Secret\": error getting secret value: secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile"),
+				expectedErr:     errors.New("error building injector for header \"Secret\": error getting secret value: secret source is invalid: exactly one entry required, specify either value or fromFile"),
 			}),
 			Entry("with an invalid basicAuthPassword claim valued header", newInjectorTableInput{
 				headers: []options.Header{
@@ -322,8 +299,8 @@ var _ = Describe("Injector Suite", func() {
 								ClaimSource: &options.ClaimSource{
 									Claim: "user",
 									BasicAuthPassword: &options.SecretSource{
-										Value:   []byte(base64.StdEncoding.EncodeToString([]byte("basic-password"))),
-										FromEnv: "SECRET_ENV",
+										Value:    []byte(base64.StdEncoding.EncodeToString([]byte("basic-password"))),
+										FromFile: "secret-file",
 									},
 								},
 							},
@@ -337,7 +314,7 @@ var _ = Describe("Injector Suite", func() {
 					User: "user-123",
 				},
 				expectedHeaders: nil,
-				expectedErr:     errors.New("error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile"),
+				expectedErr:     errors.New("error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value or fromFile"),
 			}),
 			Entry("with a mix of configured headers", newInjectorTableInput{
 				headers: []options.Header{
