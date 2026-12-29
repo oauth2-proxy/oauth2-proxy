@@ -1,0 +1,6 @@
+# Extension of the main compose file for testing a local oauth2-proxy binary:
+# publishes HTTPBin on the host. See README.md.
+services:
+  httpbin:
+    ports:
+      - 8080:80

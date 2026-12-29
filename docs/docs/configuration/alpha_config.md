@@ -82,8 +82,10 @@ described in the [reference](#configuration-reference) below.
 Provide the path to this file using the `--alpha-config` flag.
 
 :::note
-When using the `--alpha-config` flag, some options are no longer available.
-See [removed options](#removed-options) below for more information.
+Legacy options remain available when using `--alpha-config`, as long as the
+alpha configuration does not configure the same section. See
+[legacy options in alpha configuration](#legacy-options-in-alpha-configuration)
+for the rules.
 :::
 
 ### Converting configuration to the new structure
@@ -98,9 +100,10 @@ oauth2-proxy --convert-config-to-alpha --config ./path/to/existing/config.cfg
 This will convert any options supported by the new format to YAML and print the
 new configuration to `STDOUT`.
 
-Copy this to a new file, remove any options from your existing configuration
-noted in [removed options](#removed-options) and then start OAuth2 Proxy using
-the new config.
+Copy this to a new file, remove the converted options from your existing
+configuration as described in
+[legacy options in alpha configuration](#legacy-options-in-alpha-configuration)
+and then start OAuth2 Proxy using the new config.
 
 ```bash
 oauth2-proxy --alpha-config ./path/to/new/config.yaml --config ./path/to/existing/config.cfg
@@ -180,7 +183,10 @@ comma-joined string, so consumers should retrieve and parse each header value se
 
 **Request option:** `preserveRequestValue: true` retains existing header values
 
-**Incompatibility:** Remove legacy flags `pass-user-headers`, `set-xauthrequest`
+**Incompatibility:** Remove legacy header options such as `pass-user-headers`
+and `set-xauthrequest` once you define `injectRequestHeaders` or
+`injectResponseHeaders`, see
+[legacy options in alpha configuration](#legacy-options-in-alpha-configuration).
 
 ### How to utilize arbitrary claims provided by your Identity Provider
 
@@ -234,19 +240,130 @@ This is useful when your IdP exposes application-specific attributes such as dep
 tenant, employee ID, entitlement, or other custom claims that are not part of the default
 OAuth2 Proxy session fields.
 
-## Removed options
+## Configuration version
 
-The following flags/options and their respective environment variables are no
-longer available when using alpha configuration:
+The alpha configuration can state the version of its structure:
 
-<!-- Legacy Upstream FlagSet -->
+```yaml
+version: v1alpha1
+```
+
+The only version at this time is `v1alpha1`. A configuration file without a
+`version` is treated as `v1alpha1`. When a future release changes the structure
+in an incompatible way it will introduce a new version, and OAuth2 Proxy will
+convert configuration files of older versions when loading them. Your file is
+never modified.
+
+OAuth2 Proxy refuses to start with a version it does not know, for example when
+a configuration written for a newer release is used with an older one.
+
+:::note
+Releases before the introduction of `version` reject the option. Only add it
+once you no longer need to run such a release with the same file.
+:::
+
+## Legacy options in alpha configuration
+
+The alpha configuration is made up of sections. Each section is configured
+either by the alpha configuration or by legacy options (TOML config file,
+environment variables and flags), never by a mix of both:
+
+| Section | Alpha configuration | Legacy options |
+| ------- | ------------------- | -------------- |
+| Upstreams | `upstreamConfig` | [upstream options](#legacy-upstream-options) |
+| Headers | `injectRequestHeaders`, `injectResponseHeaders` | [header options](#legacy-header-options) |
+| Server | `server` | [server options](#legacy-server-options) |
+| Metrics server | `metricsServer` | [metrics server options](#legacy-metrics-server-options) |
+| Providers | `providers` | [provider options](#legacy-provider-options) |
+
+For each section, OAuth2 Proxy uses:
+
+1. **The alpha configuration**, if it contains any of the keys of the section.
+   A key with an empty value, such as `injectRequestHeaders: []`, counts.
+   The request and response headers form one section, so defining one of the
+   two lists also replaces the legacy options for the other.
+2. **The legacy options**, if the alpha configuration does not contain the
+   section and you set at least one legacy option of the section by flag or in
+   the config file. The section then behaves exactly as it does without
+   `--alpha-config`, including the defaults of the other legacy options of the
+   section. For example, setting only `pass-access-token` also passes the
+   `X-Forwarded-User` and `X-Forwarded-Email` headers, because
+   `pass-user-headers` defaults to `true`.
+3. **The defaults of the alpha configuration**, if neither is set. Defaults of
+   legacy options are not applied in this case. For example, no headers are
+   injected and no HTTP server is started unless you configure them.
+
+Setting legacy options by flag or in the config file for a section that the
+alpha configuration contains is a conflict. OAuth2 Proxy does not start and
+the error names each conflicting option.
+
+**Environment variables** of legacy options for these sections do not
+configure a section on their own and never cause a conflict. OAuth2 Proxy
+ignores them and logs a warning for each. They only take effect when the
+section is configured by legacy flags or config file options anyway.
+
+OAuth2 Proxy logs a warning for each section that is configured by legacy
+options, listing the options you need to move to the alpha configuration.
+
+Legacy options are always loaded and checked, also when they end up being
+ignored. An invalid value, for example in a leftover environment variable,
+stops OAuth2 Proxy from starting.
+
+Options that are not part of the alpha configuration yet, such as the cookie
+and session options, are not affected and are configured as before.
+
+### Viewing the resulting configuration
+
+To see the alpha configuration that results from your alpha configuration file
+and your legacy options, use `--convert-config-to-alpha` together with
+`--alpha-config`:
+
+```bash
+oauth2-proxy --convert-config-to-alpha --alpha-config ./path/to/new/config.yaml --config ./path/to/existing/config.cfg > ./path/to/converted/config.yaml
+```
+
+The output contains every section, so it replaces all
+[legacy options of the sections](#legacy-options-of-each-section). Remove them
+before using it.
+
+The output does not contain options that are not part of the alpha
+configuration yet, such as the cookie and session options. Keep those in your
+existing configuration.
+
+:::warning
+The output contains secrets in plain text. This includes the values of
+environment variables referenced in the alpha configuration, such as
+`${MY_SECRET}`: the reference is replaced by its value. A dollar sign in a
+value is written as `$$`, so that it is not read as a reference when the
+output is loaded.
+:::
+
+:::note
+`prefer-email-to-user` cannot be converted completely. Besides changing the
+injected headers, it uses the user name of htpasswd users as their email. The
+alpha configuration has no option for this, so it is lost once the headers are
+configured by the alpha configuration.
+:::
+
+### Legacy options of each section
+
+The following legacy flags/options belong to a section of the alpha
+configuration. Their respective environment variables are ignored unless the
+section is configured by legacy flags or config file options, as described
+above.
+
+#### Legacy upstream options
+
 - `flush-interval`/`flush_interval`
 - `pass-host-header`/`pass_host_header`
 - `proxy-websockets`/`proxy_websockets`
 - `ssl-upstream-insecure-skip-verify`/`ssl_upstream_insecure_skip_verify`
 - `upstream`/`upstreams`
+- `upstream-timeout`/`upstream_timeout`
+- `disable-keep-alives`/`disable_keep_alives`
 
-<!-- Legacy Headers FlagSet -->
+#### Legacy header options
+
 - `pass-basic-auth`/`pass_basic_auth`
 - `pass-access-token`/`pass_access_token`
 - `pass-user-headers`/`pass_user_headers`
@@ -258,7 +375,24 @@ longer available when using alpha configuration:
 - `basic-auth-password`/`basic_auth_password`
 - `skip-auth-strip-headers`/`skip_auth_strip_headers`
 
-<!-- Legacy provider FlagSet -->
+#### Legacy server options
+
+- `http-address`/`http_address`
+- `https-address`/`https_address`
+- `tls-cert-file`/`tls_cert_file`
+- `tls-key-file`/`tls_key_file`
+- `tls-min-version`/`tls_min_version`
+- `tls-cipher-suite`/`tls_cipher_suites`
+
+#### Legacy metrics server options
+
+- `metrics-address`/`metrics_address`
+- `metrics-secure-address`/`metrics_secure_address`
+- `metrics-tls-cert-file`/`metrics_tls_cert_file`
+- `metrics-tls-key-file`/`metrics_tls_key_file`
+
+#### Legacy provider options
+
 - `client-id`/`client_id`
 - `client-secret`/`client_secret`, and `client-secret-file`/`client_secret_file`
 - `provider`
@@ -267,6 +401,12 @@ longer available when using alpha configuration:
 - `login-url`/`login_url`
 - `redeem-url`/`redeem_url`
 - `profile-url`/`profile_url`
+- `skip-claims-from-profile-url`/`skip_claims_from_profile_url`
+- `auth-request-response-mode`/`auth_request_response_mode`
+- `use-system-trust-store`/`use_system_trust_store`
+- `backend-logout-url`/`backend_logout_url`
+- `code-challenge-method`/`code_challenge_method`
+- `force-code-challenge-method`/`force_code_challenge_method`
 - `resource`
 - `validate-url`/`validate_url`
 - `scope`
@@ -280,14 +420,8 @@ longer available when using alpha configuration:
 - `jwt-key-file`/`jwt_key_file`
 - `pubjwk-url`/`pubjwk_url`
 
-and all provider-specific options, i.e. any option whose name includes `oidc`,
-`azure`, `bitbucket`, `github`, `gitlab`, `google` or `keycloak`.  Attempting to
-use any of these options via flags or via config when `--alpha-config` is
-set will result in an error.
-
-:::important
-You must remove these options before starting OAuth2 Proxy with `--alpha-config`
-:::
+This also includes provider-specific options, such as options whose names include
+`oidc`, `azure`, `bitbucket`, `github`, `gitlab`, `google` or `keycloak`.
 
 ## Configuration Reference
 
@@ -316,6 +450,7 @@ They may change between releases without notice.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
+| `version` | _string_ | Version is the version of the structure of this configuration file.<br/>It allows OAuth2 Proxy to migrate configuration files written for an<br/>older structure. The only version at this time is `v1alpha1`, which is<br/>also assumed when no version is given. |
 | `upstreamConfig` | _[UpstreamConfig](#upstreamconfig)_ | UpstreamConfig is used to configure upstream servers.<br/>Once a user is authenticated, requests to the server will be proxied to<br/>these upstream servers based on the path mappings defined in this list. |
 | `injectRequestHeaders` | _[[]Header](#header)_ | InjectRequestHeaders is used to configure headers that should be added<br/>to requests to upstream servers.<br/>Headers may source values from either the authenticated user's session<br/>or from a static secret value. |
 | `injectResponseHeaders` | _[[]Header](#header)_ | InjectResponseHeaders is used to configure headers that should be added<br/>to responses from the proxy.<br/>This is typically used when using the proxy as an external authentication<br/>provider in conjunction with another proxy such as NGINX and its<br/>auth_request module.<br/>Headers may source values from either the authenticated user's session<br/>or from a static secret value. |

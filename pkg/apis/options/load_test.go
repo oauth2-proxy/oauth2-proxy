@@ -153,7 +153,7 @@ var _ = Describe("Load", func() {
 				} else {
 					input = &TestOptions{}
 				}
-				err := Load(configFileName, flagSet, input)
+				_, err := Load(configFileName, flagSet, input)
 				if o.expectedErr != nil {
 					Expect(err).To(MatchError(ContainSubstring(o.expectedErr.Error())))
 				} else {
@@ -352,7 +352,17 @@ var _ = Describe("Load", func() {
 	})
 })
 
-var _ = Describe("LoadYAML", func() {
+// loadYAML loads a YAML file the way an alpha config is loaded: substituting
+// environment references and decoding on top of the existing values.
+func loadYAML(configFileName string, into any) error {
+	config, err := loadYAMLMap(configFileName)
+	if err != nil {
+		return err
+	}
+	return Decode(config, into)
+}
+
+var _ = Describe("Loading YAML", func() {
 	Context("with a testOptions structure", func() {
 		type TestOptionSubStruct struct {
 			StringSliceOption []string `yaml:"stringSliceOption,omitempty"`
@@ -385,7 +395,7 @@ sub:
 			expectedOutput interface{}
 		}
 
-		DescribeTable("LoadYAML",
+		DescribeTable("loadYAML",
 			func(in loadYAMLTableInput) {
 				// Set the required environment variables before running the test
 				os.Setenv("TESTUSER", "Alice")
@@ -414,7 +424,7 @@ sub:
 					input = &TestOptions{}
 				}
 
-				err := LoadYAML(configFileName, input)
+				err := loadYAML(configFileName, input)
 				if in.expectedErr != nil {
 					Expect(err).To(MatchError(ContainSubstring(in.expectedErr.Error())))
 				} else {
@@ -548,7 +558,7 @@ injectResponseHeaders:
 
 		By("Loading the example config")
 		into := &AlphaOptions{}
-		Expect(LoadYAML(configFileName, into)).To(Succeed())
+		Expect(loadYAML(configFileName, into)).To(Succeed())
 
 		flushInterval := 500 * time.Millisecond
 
@@ -589,4 +599,36 @@ injectResponseHeaders:
 			},
 		}))
 	})
+})
+
+var _ = Describe("EscapeSubstitution", func() {
+	DescribeTable("escaped content is loaded as the original content",
+		func(content string) {
+			GinkgoT().Setenv("ESCAPE_TEST", "substituted")
+
+			file, err := os.CreateTemp("", "oauth2-proxy-test-escape-XXXX.yaml")
+			Expect(err).ToNot(HaveOccurred())
+			defer file.Close()
+			DeferCleanup(os.Remove, file.Name())
+
+			_, err = file.Write(EscapeSubstitution([]byte(content)))
+			Expect(err).ToNot(HaveOccurred())
+
+			loaded, err := loadAndSubstituteEnvs(file.Name())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(string(loaded)).To(Equal(content))
+		},
+		Entry("without dollar signs", "key: value"),
+		Entry("a variable", "key: $ESCAPE_TEST"),
+		Entry("a variable in braces", "key: ${ESCAPE_TEST}"),
+		Entry("a variable with a default", "key: ${ESCAPE_TEST:-default}"),
+		Entry("an escaped variable", "key: $$ESCAPE_TEST"),
+		Entry("a variable after a dollar sign", "key: $$$ESCAPE_TEST"),
+		Entry("an unset variable", "key: $ESCAPE_TEST_UNSET"),
+		Entry("a dollar sign at the end", "key: value$"),
+		Entry("multiple dollar signs", "key: $$$$"),
+		Entry("a dollar sign in front of other characters", "key: $-$ $_$é${"),
+		Entry("a capture group", "key: /foo/$1"),
+		Entry("a capture group after a dollar sign", "key: $$1"),
+	)
 })

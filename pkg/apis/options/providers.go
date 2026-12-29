@@ -1,6 +1,10 @@
 package options
 
-import "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
+import (
+	"slices"
+
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
+)
 
 const (
 	// OIDCEmailClaim is the generic email claim used by the OIDC provider.
@@ -354,7 +358,7 @@ func providerDefaults() Providers {
 				UserIDClaim:                  OIDCEmailClaim, // Deprecated: Use OIDCEmailClaim
 				EmailClaim:                   OIDCEmailClaim,
 				GroupsClaim:                  OIDCGroupsClaim,
-				AudienceClaims:               OIDCAudienceClaims,
+				AudienceClaims:               slices.Clone(OIDCAudienceClaims),
 				ExtraAudiences:               []string{},
 			},
 		},
@@ -406,7 +410,7 @@ func (o *OIDCOptions) EnsureDefaults() {
 		o.GroupsClaim = OIDCGroupsClaim
 	}
 	if len(o.AudienceClaims) == 0 {
-		o.AudienceClaims = OIDCAudienceClaims
+		o.AudienceClaims = slices.Clone(OIDCAudienceClaims)
 	}
 }
 

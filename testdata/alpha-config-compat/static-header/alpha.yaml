@@ -1,0 +1,5 @@
+injectRequestHeaders:
+  - name: X-Static
+    values:
+      - secretSource:
+          value: c3RhdGlj

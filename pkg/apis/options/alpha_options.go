@@ -9,16 +9,26 @@ package options
 // They may change between releases without notice.
 // :::
 type AlphaOptions struct {
+	// The sections below must not use `omitempty`: a converted configuration
+	// has to contain every section, even when empty, as a section that is
+	// missing may be configured by legacy options.
+
+	// Version is the version of the structure of this configuration file.
+	// It allows OAuth2 Proxy to migrate configuration files written for an
+	// older structure. The only version at this time is `v1alpha1`, which is
+	// also assumed when no version is given.
+	Version string `yaml:"version,omitempty"`
+
 	// UpstreamConfig is used to configure upstream servers.
 	// Once a user is authenticated, requests to the server will be proxied to
 	// these upstream servers based on the path mappings defined in this list.
-	UpstreamConfig UpstreamConfig `yaml:"upstreamConfig,omitempty"`
+	UpstreamConfig UpstreamConfig `yaml:"upstreamConfig"`
 
 	// InjectRequestHeaders is used to configure headers that should be added
 	// to requests to upstream servers.
 	// Headers may source values from either the authenticated user's session
 	// or from a static secret value.
-	InjectRequestHeaders []Header `yaml:"injectRequestHeaders,omitempty"`
+	InjectRequestHeaders []Header `yaml:"injectRequestHeaders"`
 
 	// InjectResponseHeaders is used to configure headers that should be added
 	// to responses from the proxy.
@@ -27,29 +37,29 @@ type AlphaOptions struct {
 	// auth_request module.
 	// Headers may source values from either the authenticated user's session
 	// or from a static secret value.
-	InjectResponseHeaders []Header `yaml:"injectResponseHeaders,omitempty"`
+	InjectResponseHeaders []Header `yaml:"injectResponseHeaders"`
 
 	// Server is used to configure the HTTP(S) server for the proxy application.
 	// You may choose to run both HTTP and HTTPS servers simultaneously.
 	// This can be done by setting the BindAddress and the SecureBindAddress simultaneously.
 	// To use the secure server you must configure a TLS certificate and key.
-	Server Server `yaml:"server,omitempty"`
+	Server Server `yaml:"server"`
 
 	// MetricsServer is used to configure the HTTP(S) server for metrics.
 	// You may choose to run both HTTP and HTTPS servers simultaneously.
 	// This can be done by setting the BindAddress and the SecureBindAddress simultaneously.
 	// To use the secure server you must configure a TLS certificate and key.
-	MetricsServer Server `yaml:"metricsServer,omitempty"`
+	MetricsServer Server `yaml:"metricsServer"`
 
 	// Providers is used to configure your provider. **Multiple-providers is not
 	// yet working.** [This feature is tracked in
 	// #925](https://github.com/oauth2-proxy/oauth2-proxy/issues/926)
-	Providers Providers `yaml:"providers,omitempty"`
+	Providers Providers `yaml:"providers"`
 }
 
 // Initialize alpha options with default values and settings of the core options
 func NewAlphaOptions(opts *Options) *AlphaOptions {
-	aOpts := &AlphaOptions{}
+	aOpts := &AlphaOptions{Version: AlphaConfigVersion}
 	aOpts.ExtractFrom(opts)
 	return aOpts
 }
@@ -63,15 +73,4 @@ func (a *AlphaOptions) ExtractFrom(opts *Options) {
 	a.Server = opts.Server
 	a.MetricsServer = opts.MetricsServer
 	a.Providers = opts.Providers
-}
-
-// MergeOptionsWithDefaults replaces alpha options in the Options struct
-// with the values from the AlphaOptions and ensures the defaults
-func (a *AlphaOptions) MergeOptionsWithDefaults(opts *Options) {
-	opts.UpstreamServers = a.UpstreamConfig
-	opts.InjectRequestHeaders = a.InjectRequestHeaders
-	opts.InjectResponseHeaders = a.InjectResponseHeaders
-	opts.Server = a.Server
-	opts.MetricsServer = a.MetricsServer
-	opts.Providers = a.Providers
 }

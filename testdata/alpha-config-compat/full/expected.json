@@ -1,0 +1,213 @@
+{
+  "UpstreamConfig": {
+    "ProxyRawPath": true,
+    "Upstreams": [
+      {
+        "ID": "first",
+        "Path": "/first",
+        "RewriteTarget": "",
+        "URI": "http://first",
+        "InsecureSkipTLSVerify": false,
+        "Static": false,
+        "StaticCode": null,
+        "FlushInterval": 1000000000,
+        "PassHostHeader": false,
+        "ProxyWebSockets": true,
+        "Timeout": 10000000000,
+        "DisableKeepAlives": false
+      },
+      {
+        "ID": "second",
+        "Path": "/second",
+        "RewriteTarget": "",
+        "URI": "http://second",
+        "InsecureSkipTLSVerify": false,
+        "Static": false,
+        "StaticCode": null,
+        "FlushInterval": 1000000000,
+        "PassHostHeader": true,
+        "ProxyWebSockets": true,
+        "Timeout": 30000000000,
+        "DisableKeepAlives": false
+      },
+      {
+        "ID": "static",
+        "Path": "/static",
+        "RewriteTarget": "",
+        "URI": "",
+        "InsecureSkipTLSVerify": false,
+        "Static": true,
+        "StaticCode": 204,
+        "FlushInterval": 1000000000,
+        "PassHostHeader": false,
+        "ProxyWebSockets": false,
+        "Timeout": 30000000000,
+        "DisableKeepAlives": false
+      }
+    ]
+  },
+  "InjectRequestHeaders": [
+    {
+      "Name": "X-Forwarded-User",
+      "PreserveRequestValue": false,
+      "InsecureSkipHeaderNormalization": null,
+      "Values": [
+        {
+          "Claim": "user",
+          "Prefix": "",
+          "BasicAuthPassword": null
+        }
+      ]
+    },
+    {
+      "Name": "Authorization",
+      "PreserveRequestValue": true,
+      "InsecureSkipHeaderNormalization": null,
+      "Values": [
+        {
+          "Claim": "user",
+          "Prefix": "Basic ",
+          "BasicAuthPassword": {
+            "Value": "YzNWd1pYSXRjMlZqY21WMExYQmhjM04zYjNKaw==",
+            "FromEnv": "",
+            "FromFile": ""
+          }
+        }
+      ]
+    }
+  ],
+  "InjectResponseHeaders": [
+    {
+      "Name": "X-Auth-Request-Email",
+      "PreserveRequestValue": false,
+      "InsecureSkipHeaderNormalization": null,
+      "Values": [
+        {
+          "Claim": "email",
+          "Prefix": "",
+          "BasicAuthPassword": null
+        }
+      ]
+    }
+  ],
+  "Server": {
+    "BindAddress": "0.0.0.0:4180",
+    "SecureBindAddress": "0.0.0.0:4443",
+    "TLS": {
+      "Key": {
+        "Value": null,
+        "FromEnv": "",
+        "FromFile": "/etc/tls/tls.key"
+      },
+      "Cert": {
+        "Value": null,
+        "FromEnv": "",
+        "FromFile": "/etc/tls/tls.crt"
+      },
+      "MinVersion": "TLS1.3",
+      "CipherSuites": null
+    }
+  },
+  "MetricsServer": {
+    "BindAddress": "0.0.0.0:9100",
+    "SecureBindAddress": "",
+    "TLS": null
+  },
+  "Providers": [
+    {
+      "ClientID": "oauth2-proxy",
+      "ClientSecret": "secret",
+      "ClientSecretFile": "",
+      "KeycloakConfig": {
+        "Groups": null,
+        "Roles": null
+      },
+      "AzureConfig": {
+        "Tenant": "common",
+        "GraphGroupField": ""
+      },
+      "MicrosoftEntraIDConfig": {
+        "AllowedTenants": null,
+        "FederatedTokenAuth": false
+      },
+      "ADFSConfig": {
+        "SkipScope": false
+      },
+      "BitbucketConfig": {
+        "Team": "",
+        "Workspace": "",
+        "Repository": ""
+      },
+      "GitHubConfig": {
+        "Org": "",
+        "Team": "",
+        "Repo": "",
+        "Token": "",
+        "Users": null
+      },
+      "GitLabConfig": {
+        "Group": null,
+        "Projects": null
+      },
+      "GoogleConfig": {
+        "Groups": null,
+        "AdminEmail": "",
+        "ServiceAccountJSON": "",
+        "UseApplicationDefaultCredentials": false,
+        "TargetPrincipal": "",
+        "UseOrganizationID": false,
+        "AdminAPIUserScope": ""
+      },
+      "OIDCConfig": {
+        "IssuerURL": "http://dex.localtest.me:5556/dex",
+        "InsecureAllowUnverifiedEmail": false,
+        "InsecureSkipIssuerVerification": null,
+        "InsecureSkipNonce": false,
+        "SkipDiscovery": false,
+        "JwksURL": "",
+        "PublicKeyFiles": null,
+        "EmailClaim": "email",
+        "GroupsClaim": "groups",
+        "UserIDClaim": "email",
+        "AudienceClaims": [
+          "azp"
+        ],
+        "ExtraAudiences": [],
+        "EnabledSigningAlgs": null
+      },
+      "LoginGovConfig": {
+        "JWTKey": "",
+        "JWTKeyFile": "",
+        "PubJWKURL": ""
+      },
+      "ID": "oidc",
+      "Type": "oidc",
+      "Name": "",
+      "CAFiles": null,
+      "UseSystemTrustStore": false,
+      "LoginURL": "",
+      "LoginURLParameters": [
+        {
+          "Name": "prompt",
+          "Default": [
+            "login"
+          ],
+          "Allow": null
+        }
+      ],
+      "AuthRequestResponseMode": "",
+      "RedeemURL": "",
+      "ProfileURL": "",
+      "SkipClaimsFromProfileURL": false,
+      "ProtectedResource": "",
+      "ValidateURL": "",
+      "Scope": "openid email",
+      "AllowedGroups": [
+        "admins"
+      ],
+      "CodeChallengeMethod": "",
+      "AdditionalClaims": null,
+      "BackendLogoutURL": ""
+    }
+  ]
+}

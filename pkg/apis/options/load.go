@@ -24,70 +24,68 @@ import (
 //
 // Can be set in the config file as `foo_bar="baz"`, in the environment as `OAUTH2_PROXY_FOO_BAR=baz`,
 // or via the command line flag `--foo-bar=baz`.
-func Load(configFileName string, flagSet *pflag.FlagSet, into interface{}) error {
+//
+// Load also reports which options were explicitly set by the user and where.
+// Options that only carry their flag default are not part of the result.
+func Load(configFileName string, flagSet *pflag.FlagSet, into any) (LegacySources, error) {
 	v := viper.New()
 	v.SetConfigFile(configFileName)
 	v.SetConfigType("toml") // Config is in toml format
-	v.SetEnvPrefix("OAUTH2_PROXY")
+	v.SetEnvPrefix(legacyEnvPrefix)
 	v.AutomaticEnv()
 	v.SetTypeByDefaultValue(true)
 
 	if configFileName != "" {
 		err := v.ReadInConfig()
 		if err != nil {
-			return fmt.Errorf("unable to load config file: %w", err)
+			return nil, fmt.Errorf("unable to load config file: %w", err)
 		}
 	}
 
 	err := registerFlags(v, "", flagSet, into)
 	if err != nil {
 		// This should only happen if there is a programming error
-		return fmt.Errorf("unable to register flags: %w", err)
+		return nil, fmt.Errorf("unable to register flags: %w", err)
 	}
 
 	// UnmarshalExact will return an error if the config includes options that are
 	// not mapped to fields of the into struct
 	err = v.UnmarshalExact(into, decodeFromCfgTag)
 	if err != nil {
-		return fmt.Errorf("error unmarshalling config: %w", err)
+		return nil, fmt.Errorf("error unmarshalling config: %w", err)
 	}
 
-	return nil
+	return collectLegacySources(v, flagSet, reflect.TypeOf(into)), nil
 }
 
-// LoadYAML will load a YAML based configuration file into the options interface provided.
-func LoadYAML(configFileName string, opts interface{}) error {
+// loadYAMLMap reads a YAML file, substitutes environment references and
+// returns its content as a generic map.
+func loadYAMLMap(configFileName string) (map[string]any, error) {
 	buffer, err := loadAndSubstituteEnvs(configFileName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Generic interface for loading arbitrary yaml structure
-	var intermediate map[string]interface{}
+	var intermediate map[string]any
 
 	if err := yaml.Unmarshal(buffer, &intermediate); err != nil {
-		return fmt.Errorf("error unmarshalling config: %w", err)
+		return nil, fmt.Errorf("error unmarshalling config: %w", err)
 	}
 
-	// Using mapstructure to decode arbitrary yaml structure into options and
-	// merge with existing values instead of overwriting everything. This is especially
-	// important as we have a lot of default values for boolean which are supposed to be
-	// true by default. Normally by just parsing through yaml all booleans that aren't
-	// referenced in the config file would be parsed as false and we cannot identify after
-	// the fact if they have been explicitly set to false or have not been referenced.
-	return Decode(intermediate, opts)
+	return intermediate, nil
 }
 
 // Decode processes an input map and decodes it into a given struct while preserving default values.
 // It ensures proper conversion of duration values from strings, floats, and int64 into time.Duration.
 //
 // Parameters:
-// - input: A map[string]interface{} representing the input data.
+// - input: A map[string]any representing the input data.
 // - result: A pointer to a struct where the decoded values will be stored.
 //
 // Returns:
 // - An error if decoding fails or if there are unmapped keys.
-func Decode(input interface{}, result interface{}) error {
+func Decode(input any, result any) error {
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
 			toDurationHookFunc(),
@@ -142,7 +140,7 @@ func loadAndSubstituteEnvs(configFileName string) ([]byte, error) {
 // - For fields, set `cfg` and `flag` so that `flag` is the name of the flag associated to this config option
 // - For exported fields that are not user facing, set the `cfg` to `,internal`
 // - For structs containing user facing fields, set the `cfg` to `,squash`
-func registerFlags(v *viper.Viper, prefix string, flagSet *pflag.FlagSet, options interface{}) error {
+func registerFlags(v *viper.Viper, prefix string, flagSet *pflag.FlagSet, options any) error {
 	val := reflect.ValueOf(options)
 	var typ reflect.Type
 	if val.Kind() == reflect.Pointer {
@@ -230,4 +228,26 @@ func normalizeSubstitution(unparsedBuffer []byte) ([]byte, error) {
 
 	substitutedString := regexPattern.ReplaceAllString(unparsedString, `$$$$1`)
 	return []byte(substitutedString), nil
+}
+
+// EscapeSubstitution escapes the dollar signs in the content of a YAML
+// configuration, so that loading the content reads them as dollar signs and
+// not as references to environment variables.
+// Use it when writing a configuration that is meant to be loaded again.
+func EscapeSubstitution(content []byte) []byte {
+	escaped := make([]byte, 0, len(content))
+	for i, char := range content {
+		escaped = append(escaped, char)
+		if char != '$' {
+			continue
+		}
+
+		// A dollar sign in front of a digit is escaped when loading the
+		// content, see normalizeSubstitution
+		if i+1 < len(content) && content[i+1] >= '0' && content[i+1] <= '9' {
+			continue
+		}
+		escaped = append(escaped, '$')
+	}
+	return escaped
 }
