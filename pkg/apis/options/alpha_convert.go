@@ -116,13 +116,7 @@ func resolveAlphaConfig(config map[string]any) ([]byte, error) {
 // alphaConfigMap converts alpha options to the generic structure of an
 // alpha config file.
 func alphaConfigMap(alpha *AlphaOptions) (map[string]any, error) {
-	var buffer map[string]any
-	if err := Decode(alpha, &buffer); err != nil {
-		return nil, fmt.Errorf("unable to decode alpha config into interface: %w", err)
-	}
-
-	// Marshalling turns all nested options into generic maps and lists
-	data, err := yaml.Marshal(buffer)
+	data, err := yaml.Marshal(alpha)
 	if err != nil {
 		return nil, fmt.Errorf("unable to marshal config: %w", err)
 	}

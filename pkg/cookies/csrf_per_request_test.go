@@ -224,7 +224,7 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 					csrfCookieOpts := *csrf.cookieOpts
 					csrfCookieOpts.Name = csrf.cookieName()
 					csrfCookieOpts.Expire = csrfCookieOpts.CSRFExpire
-					csrfCookieOpts.SameSite = csrfCookieOpts.CSRFSameSite
+					csrfCookieOpts.SameSite = getCSRFSameSite(csrf.cookieOpts)
 
 					cookie := MakeCookieFromOptions(req, encoded, &csrfCookieOpts)
 					cookies = append(cookies, fmt.Sprintf("%v=%v", cookie.Name, cookie.Value))

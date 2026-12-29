@@ -20,10 +20,13 @@ func validateCookie(o options.Cookie, refresh time.Duration) []string {
 			o.Expire.String()))
 	}
 
-	switch o.SameSite {
-	case options.SameSiteLax, options.SameSiteStrict, options.SameSiteNone, options.SameSiteDefault:
+	msgs = append(msgs, validateSameSite("cookie_samesite", o.SameSite)...)
+	msgs = append(msgs, validateSameSite("cookie_csrf_samesite", o.CSRFSameSite)...)
+
+	switch o.ScriptAccess {
+	case options.ScriptAccessDenied, options.ScriptAccessAllowed, options.ScriptAccessNone:
 	default:
-		msgs = append(msgs, fmt.Sprintf("cookie_samesite (%q) must be one of ['', 'Lax', 'Strict', 'None']", o.SameSite))
+		msgs = append(msgs, fmt.Sprintf("cookie scriptAccess (%q) must be one of ['', 'Allow', 'Deny']", o.ScriptAccess))
 	}
 
 	// Sort cookie domains by length, so that we try longer (and more specific) domains first
@@ -33,6 +36,15 @@ func validateCookie(o options.Cookie, refresh time.Duration) []string {
 
 	msgs = append(msgs, validateCookieName(o.Name)...)
 	return msgs
+}
+
+func validateSameSite(option string, sameSite options.SameSiteMode) []string {
+	switch sameSite {
+	case options.SameSiteLax, options.SameSiteStrict, options.SameSiteNone, options.SameSiteDefault:
+		return []string{}
+	default:
+		return []string{fmt.Sprintf("%s (%q) must be one of ['', 'Lax', 'Strict', 'None']", option, sameSite)}
+	}
 }
 
 func validateCookieName(name string) []string {
@@ -50,7 +62,7 @@ func validateCookieName(name string) []string {
 }
 
 func validateCookieSecret(secret *options.SecretSource) []string {
-	if secret == nil || len(secret.Value) == 0 && secret.FromFile == "" {
+	if secret == nil || (len(secret.Value) == 0 && secret.FromFile == "") {
 		return []string{"missing setting: cookie-secret or cookie-secret-file"}
 	}
 

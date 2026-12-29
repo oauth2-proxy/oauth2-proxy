@@ -27,7 +27,7 @@ var _ = Describe("Headers", func() {
 		Name: "X-Forwarded-Auth",
 		Values: []options.HeaderValue{
 			{
-				SecretSource: options.NewSecretSourceFromString("secret"),
+				SecretSource: &options.SecretSource{Value: []byte("secret")},
 			},
 		},
 	}
@@ -38,7 +38,7 @@ var _ = Describe("Headers", func() {
 			{
 				ClaimSource: &options.ClaimSource{
 					Claim:             "email",
-					BasicAuthPassword: options.NewSecretSourceFromString("secret"),
+					BasicAuthPassword: &options.SecretSource{Value: []byte("secret")},
 				},
 			},
 		},

@@ -11,6 +11,12 @@
     - `--convert-config-to-alpha` can be combined with `--alpha-config` to print the resulting alpha config. Its output now escapes dollar signs, so that values containing a `$` are no longer substituted when the output is loaded.
     - Read the docs [here](https://oauth2-proxy.github.io/oauth2-proxy/configuration/alpha-config#legacy-options-in-alpha-configuration)
 - Alpha Config: `audienceClaims` set for the first provider are no longer applied to other providers that do not set `audienceClaims`.
+- Alpha Config: the cookie and session options can be configured in the alpha config with the new sections `cookie` and `session`
+    - Existing configurations do not have to change. Legacy cookie and session options, including environment variables such as `OAUTH2_PROXY_COOKIE_SECRET`, are used until the alpha config contains the section.
+    - The output of `--convert-config-to-alpha` now contains the cookie and session options, including the cookie secret and Redis passwords. Remove the legacy options for these sections before using the output.
+- Session and CSRF cookies are now set with `SameSite=Lax` when `--cookie-samesite` is not configured. Before, the attribute was not set, which left the behaviour to the browser. This also applies without an alpha config.
+    - Set `--cookie-samesite=none` (requires secure cookies) if you depend on the cookies being sent with cross-site requests, for example when OAuth2 Proxy is embedded in an iframe on another site.
+    - Set `--cookie-csrf-samesite=none` (requires secure cookies) if you use `--auth-request-response-mode=form_post`. The provider then returns to OAuth2 Proxy with a cross-site POST request, which browsers send without `Lax` cookies, so the login would fail.
 - Alpha Config: the alpha config accepts a `version`. The only version is `v1alpha1`, which is also assumed when no version is given.
 
 ## Breaking Changes
@@ -18,6 +24,7 @@
 ## Changes since v7.15.6
 
 - [#3651](https://github.com/oauth2-proxy/oauth2-proxy/pull/3651) feat(config): support coexistens of alpha config with legacy options (@tuunit)
+- [#XXXX](https://github.com/oauth2-proxy/oauth2-proxy/pull/XXXX) feat(config): support cookie and session options in the alpha config (@tuunit)
 
 # V7.15.6
 

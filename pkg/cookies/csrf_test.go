@@ -319,7 +319,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call SetCookie when CSRF SameSite is not defined. Expected result: CSRF cookie SameSite is the same as session cookie.", func() {
 			// prepare
-			cookieOpts.CSRFSameSite = options.SameSiteLax
+			cookieOpts.SameSite = options.SameSiteLax
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }

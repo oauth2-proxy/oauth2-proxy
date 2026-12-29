@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"time"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	. "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/testutil"
@@ -13,8 +14,13 @@ import (
 
 var _ = Describe("Alpha configuration with legacy options", func() {
 	const coreConfig = `
-cookie_secret="OQINaROshtE9TcZkNAm-5Zs2Pv3xaWytBmc5W7sPX7w="
 email_domains="example.com"
+`
+
+	const yamlCookie = `
+cookie:
+  secret:
+    value: yaml-secret-with-32-bytes-length
 `
 
 	const staticHeader = `
@@ -189,6 +195,72 @@ providers:
 		})
 	})
 
+	Context("with cookie and session options", func() {
+		// These sections were added to the alpha config later, alpha configs
+		// without them have to keep working with legacy options from any source
+		DescribeTable("are configured by the legacy options when missing from the alpha config",
+			func(in input) {
+				in.alphaConfig = staticHeader + yamlProvider
+				opts := mustLoad(in)
+
+				secret, err := opts.Cookie.GetSecret()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(secret).To(Equal("legacy-secret"))
+				Expect(opts.Session.Refresh).To(Equal(time.Hour))
+				Expect(opts.Session.Type).To(Equal(options.RedisSessionStoreType))
+			},
+			Entry("set in the config file", input{
+				legacyConfig: "cookie_secret=\"legacy-secret\"\ncookie_refresh=\"1h\"\nsession_store_type=\"redis\"\n",
+			}),
+			Entry("set by flag", input{
+				args: []string{"--cookie-secret=legacy-secret", "--cookie-refresh=1h", "--session-store-type=redis"},
+			}),
+			Entry("set by environment variable only", input{env: map[string]string{
+				"OAUTH2_PROXY_COOKIE_SECRET":      "legacy-secret",
+				"OAUTH2_PROXY_COOKIE_REFRESH":     "1h",
+				"OAUTH2_PROXY_SESSION_STORE_TYPE": "redis",
+			}}),
+		)
+
+		It("have the same defaults in the alpha config and as legacy options", func() {
+			legacy, err := options.NewLegacyOptions().ToOptions()
+			Expect(err).ToNot(HaveOccurred())
+
+			opts := mustLoad(input{alphaConfig: "cookie: {}\nsession: {}\n"})
+			Expect(opts.Cookie).To(Equal(legacy.Cookie))
+			Expect(opts.Session).To(Equal(legacy.Session))
+		})
+
+		It("are configured by the alpha config over environment variables", func() {
+			opts := mustLoad(input{
+				alphaConfig: yamlCookie + "session:\n  refresh: 5m\n",
+				env: map[string]string{
+					"OAUTH2_PROXY_COOKIE_SECRET":  "legacy-secret",
+					"OAUTH2_PROXY_COOKIE_REFRESH": "1h",
+				},
+			})
+
+			Expect(string(opts.Cookie.Secret.Value)).To(Equal("yaml-secret-with-32-bytes-length"))
+			Expect(opts.Session.Refresh).To(Equal(5 * time.Minute))
+		})
+
+		It("treats the refresh period as a session option", func() {
+			opts := mustLoad(input{legacyConfig: "cookie_refresh=\"1h\"\n", alphaConfig: yamlCookie})
+			Expect(opts.Session.Refresh).To(Equal(time.Hour))
+
+			_, err := load(input{legacyConfig: "cookie_refresh=\"1h\"\n", alphaConfig: "session: {}\n"})
+			Expect(err).To(MatchError(ContainSubstring("config file option cookie_refresh (alpha config defines session)")))
+		})
+
+		DescribeTable("keep an expiry of 0 for cookies that expire with the browser session",
+			func(in input) {
+				Expect(mustLoad(in).Cookie.Expire).To(BeZero())
+			},
+			Entry("in the legacy options", input{legacyConfig: "cookie_expire=\"0\"\n"}),
+			Entry("in the alpha config", input{alphaConfig: "cookie:\n  expire: 0s\n"}),
+		)
+	})
+
 	Context("when the alpha config defines a section", func() {
 		DescribeTable("legacy options for the section are rejected",
 			func(in input, expectedErr string) {
@@ -227,6 +299,14 @@ providers:
 			Entry("provider option",
 				input{legacyConfig: "scope=\"openid email\"\n", alphaConfig: yamlProvider},
 				"config file option scope (alpha config defines providers)",
+			),
+			Entry("cookie option",
+				input{legacyConfig: "cookie_secure=false\n", alphaConfig: yamlCookie},
+				"config file option cookie_secure (alpha config defines cookie)",
+			),
+			Entry("session option",
+				input{args: []string{"--redis-connection-url=redis://redis"}, alphaConfig: "session:\n  type: redis\n"},
+				"flag --redis-connection-url (alpha config defines session)",
 			),
 			Entry("section key in a different case",
 				input{legacyConfig: "scope=\"openid email\"\n", alphaConfig: "Providers: []\n"},
@@ -308,6 +388,23 @@ upstreamConfig:
 			Expect(mustLoad(input{alphaConfig: convert(in)})).To(EqualOpts(expected))
 		})
 
+		It("prints legacy cookie and session options", func() {
+			in := input{legacyConfig: `
+cookie_secret="legacy-secret"
+cookie_expire="0"
+cookie_secure="false"
+cookie_samesite="lax"
+cookie_csrf_samesite="none"
+cookie_refresh="1h"
+session_store_type="redis"
+redis_username="user"
+`}
+
+			converted := convert(in)
+			Expect(converted).To(ContainSubstring("value: legacy-secret\n"))
+			Expect(mustLoad(input{alphaConfig: converted})).To(EqualOpts(mustLoad(in)))
+		})
+
 		It("leaves out defaults of the alpha config", func() {
 			converted := convert(input{legacyConfig: `
 http_address="0.0.0.0:4180"
@@ -321,7 +418,8 @@ client_secret="legacy-secret"
 login_url="http://gitea.localtest.me:3000/login/oauth/authorize"
 `})
 
-			Expect(converted).To(Equal(`injectRequestHeaders: []
+			Expect(converted).To(Equal(`cookie: {}
+injectRequestHeaders: []
 injectResponseHeaders: []
 metricsServer: {}
 providers:
@@ -339,6 +437,7 @@ providers:
       provider: github
 server:
     bindAddress: 0.0.0.0:4180
+session: {}
 upstreamConfig:
     upstreams:
         - id: /
@@ -350,6 +449,7 @@ version: v1alpha1
 
 		DescribeTable("keeps values that the config is not loaded into the same options without",
 			func(alphaConfig string, expected ...string) {
+				GinkgoT().Setenv("COOKIE_SECRET", "secret-from-env")
 				in := input{alphaConfig: alphaConfig}
 				converted := convert(in)
 
@@ -396,6 +496,24 @@ providers:
   azureConfig:
     tenant: common
 `, "tenant: common"),
+			Entry("cookie and session options", `
+cookie:
+  secret:
+    value: ${COOKIE_SECRET}
+  expire: 0s
+  csrfExpire: 0s
+  insecure: true
+  scriptAccess: Allow
+  sameSite: Strict
+  csrfSameSite: None
+session:
+  type: redis
+  refresh: 1h
+  redis:
+    username: user
+    password: password
+`, "value: secret-from-env", "expire: 0s", "csrfExpire: 0s", "insecure: true", "scriptAccess: Allow",
+				"sameSite: Strict", "csrfSameSite: None", "refresh: 1h0m0s", "username: user"),
 			Entry("the type of a provider", `
 providers:
 - id: first

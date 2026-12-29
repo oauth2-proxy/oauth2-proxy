@@ -100,6 +100,7 @@ func (o *Options) SetRealClientIPParser(s ipapi.RealClientIPParser)       { o.re
 func NewOptions() *Options {
 	return &Options{
 		BearerTokenLoginFallback: true,
+		Cookie:                   cookieDefaults(),
 		ProxyPrefix:              "/oauth2",
 		Providers:                providerDefaults(),
 		PingPath:                 "/ping",

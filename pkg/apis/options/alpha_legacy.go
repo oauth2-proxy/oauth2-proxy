@@ -16,6 +16,11 @@ type alphaSection struct {
 	// legacyKeys are the config names (`cfg` tag) of the legacy options that
 	// are converted into this section.
 	legacyKeys []string
+	// legacyEnv is set for sections that were added to the alpha config after
+	// its introduction. Before, their legacy environment variables were used
+	// together with an alpha config, so they have to keep configuring the
+	// section when the alpha config does not define it.
+	legacyEnv bool
 	// useAlpha replaces the section in the options with the alpha options.
 	useAlpha func(opts *Options, alpha *AlphaOptions)
 }
@@ -85,6 +90,7 @@ func alphaSections() []alphaSection {
 		{
 			yamlKeys:   []string{"cookie"},
 			legacyKeys: cookieKeys,
+			legacyEnv:  true,
 			useAlpha: func(opts *Options, alpha *AlphaOptions) {
 				opts.Cookie = alpha.Cookie
 			},
@@ -92,6 +98,7 @@ func alphaSections() []alphaSection {
 		{
 			yamlKeys:   []string{"session"},
 			legacyKeys: sessionKeys,
+			legacyEnv:  true,
 			useAlpha: func(opts *Options, alpha *AlphaOptions) {
 				opts.Session = alpha.Session
 			},
@@ -122,10 +129,13 @@ func legacyKeysOf(legacyOptions any) []string {
 //     exactly as it would be without an alpha config.
 //   - Otherwise the defaults of the alpha configuration are used.
 //
-// Legacy environment variables on their own never configure a section. They
-// have always been ignored when using an alpha config, and environments may
-// still carry variables that must not start to take effect. They are ignored
-// with a warning, unless the section is configured by legacy options anyway.
+// Legacy environment variables never conflict with the alpha config, they are
+// ignored with a warning when it defines the section. On their own they only
+// configure the cookie and session, which were not part of the alpha config
+// from the beginning. For the other sections they have always been ignored
+// when using an alpha config, and environments may still carry variables that
+// must not start to take effect. They only apply to these sections when
+// flags or the config file configure the section anyway.
 //
 // The warnings returned are meant to be logged for the user.
 func LoadAlphaConfig(configFileName string, opts *Options, legacySources LegacySources) ([]string, error) {
@@ -157,7 +167,8 @@ func LoadAlphaConfig(configFileName string, opts *Options, legacySources LegacyS
 			}
 		}
 
-		if len(definedKeys) == 0 && len(claimingSources) > 0 {
+		legacyConfigured := len(claimingSources) > 0 || (section.legacyEnv && len(envSources) > 0)
+		if len(definedKeys) == 0 && legacyConfigured {
 			// The section stays as converted from the legacy options.
 			warnings = append(warnings, fmt.Sprintf(
 				"the alpha config does not define %s, using legacy options instead: %s. Legacy options will be removed in a future major release, please move them to the alpha config.",

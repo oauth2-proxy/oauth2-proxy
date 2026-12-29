@@ -15,6 +15,8 @@ import (
 var _ = Describe("Load", func() {
 	optionsWithNilProvider := NewOptions()
 	optionsWithNilProvider.Providers = nil
+	// Cookie options are not loaded from flags or the config file directly
+	optionsWithNilProvider.Cookie = Cookie{}
 
 	legacyOptionsWithNilProvider := &LegacyOptions{
 		LegacyUpstreams: LegacyUpstreams{

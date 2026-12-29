@@ -135,6 +135,14 @@ func (c *csrf) SetSessionNonce(s *sessions.SessionState) {
 	s.Nonce = c.OIDCNonce
 }
 
+// getCSRFSameSite get the CSRF same site
+func getCSRFSameSite(opts *options.Cookie) options.SameSiteMode {
+	if opts.CSRFSameSite == options.SameSiteDefault {
+		return opts.SameSite
+	}
+	return opts.CSRFSameSite
+}
+
 // SetCookie encodes the CSRF to a signed cookie and sets it on the ResponseWriter
 func (c *csrf) SetCookie(rw http.ResponseWriter, req *http.Request) (*http.Cookie, error) {
 	encoded, err := c.encodeCookie()
@@ -145,7 +153,7 @@ func (c *csrf) SetCookie(rw http.ResponseWriter, req *http.Request) (*http.Cooki
 	csrfCookieOptions := *c.cookieOpts
 	csrfCookieOptions.Name = c.cookieName()
 	csrfCookieOptions.Expire = csrfCookieOptions.CSRFExpire
-	csrfCookieOptions.SameSite = csrfCookieOptions.CSRFSameSite
+	csrfCookieOptions.SameSite = getCSRFSameSite(c.cookieOpts)
 
 	cookie := MakeCookieFromOptions(req, encoded, &csrfCookieOptions)
 	http.SetCookie(rw, cookie)
@@ -200,7 +208,7 @@ func (c *csrf) ClearCookie(rw http.ResponseWriter, req *http.Request) {
 	csrfCookieOptions := *c.cookieOpts
 	csrfCookieOptions.Name = c.cookieName()
 	csrfCookieOptions.Expire = time.Hour * -1
-	csrfCookieOptions.SameSite = csrfCookieOptions.CSRFSameSite
+	csrfCookieOptions.SameSite = getCSRFSameSite(c.cookieOpts)
 
 	http.SetCookie(rw, MakeCookieFromOptions(req, "", &csrfCookieOptions))
 }

@@ -64,6 +64,7 @@ func (l *LegacySessionOptions) convert(legacyCookieRefresh time.Duration) Sessio
 		},
 		Redis: RedisStoreOptions{
 			ConnectionURL:          l.Redis.ConnectionURL,
+			Username:               l.Redis.Username,
 			Password:               l.Redis.Password,
 			UseSentinel:            &l.Redis.UseSentinel,
 			SentinelPassword:       l.Redis.SentinelPassword,

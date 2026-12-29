@@ -1,7 +1,6 @@
 package options
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 )
@@ -19,18 +18,8 @@ type SecretSource struct {
 	FromFile string `yaml:"fromFile,omitempty"`
 }
 
-func NewSecretSourceFromValue(value []byte) *SecretSource {
-	encoded := make([]byte, base64.URLEncoding.EncodedLen(len(value)))
-	base64.URLEncoding.Encode(encoded, value)
-	return &SecretSource{
-		Value: encoded,
-	}
-}
-
-func NewSecretSourceFromString(s string) *SecretSource {
-	return NewSecretSourceFromValue([]byte(s))
-}
-
+// GetRawSecretValue returns the value of the secret from its source, as it is.
+// It returns nil if no source is defined.
 func (ss *SecretSource) GetRawSecretValue() ([]byte, error) {
 	if len(ss.Value) > 0 {
 		return ss.Value, nil
@@ -52,27 +41,6 @@ func (ss *SecretSource) GetRawSecretValue() ([]byte, error) {
 	return nil, nil
 }
 
-func (ss *SecretSource) GetSecretValue() ([]byte, error) {
-	value, err := ss.GetRawSecretValue()
-	if err != nil {
-		return nil, fmt.Errorf("failed getting raw secret value: %w", err)
-	}
-
-	if value == nil {
-		return nil, fmt.Errorf("failed retrieving secret value: no source defined")
-	}
-
-	if len(ss.Value) == 0 && ss.FromFile != "" {
-		return value, nil
-	}
-
-	decoded := make([]byte, base64.URLEncoding.DecodedLen(len(value)))
-	if _, err := base64.URLEncoding.Decode(decoded, value); err != nil {
-		return nil, fmt.Errorf("error decoding secret value: %w", err)
-	}
-	return decoded, nil
-}
-
 // MarshalYAML implements the yaml.Marshaler interface for SecretSource.
 // This is only necessary for the conversion workflow from toml to yaml
 func (ss *SecretSource) MarshalYAML() (interface{}, error) {
@@ -86,13 +54,17 @@ func (ss *SecretSource) MarshalYAML() (interface{}, error) {
 		}, nil
 	}
 
-	encodedValue, err := ss.GetRawSecretValue()
+	value, err := ss.GetRawSecretValue()
 	if err != nil {
 		return nil, fmt.Errorf("error getting raw secret value for marshaling: %w", err)
 	}
 
+	if len(value) == 0 {
+		return map[string]string{}, nil
+	}
+
 	return map[string]string{
-		"value": string(encodedValue),
+		"value": string(value),
 	}, nil
 }
 

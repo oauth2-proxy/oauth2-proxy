@@ -376,7 +376,7 @@ var _ = Describe("Legacy Options", func() {
 					ClaimSource: &ClaimSource{
 						Claim:             "user",
 						Prefix:            "Basic ",
-						BasicAuthPassword: NewSecretSourceFromString(basicAuthSecret),
+						BasicAuthPassword: &SecretSource{Value: []byte(basicAuthSecret)},
 					},
 				},
 			},
@@ -414,7 +414,7 @@ var _ = Describe("Legacy Options", func() {
 					ClaimSource: &ClaimSource{
 						Claim:             "email",
 						Prefix:            "Basic ",
-						BasicAuthPassword: NewSecretSourceFromString(basicAuthSecret),
+						BasicAuthPassword: &SecretSource{Value: []byte(basicAuthSecret)},
 					},
 				},
 			},
@@ -942,7 +942,8 @@ var _ = Describe("Legacy Options", func() {
 				flags := NewLegacyFlagSet()
 				Expect(flags.Parse(args)).To(Succeed())
 				legacyOpts := NewLegacyOptions()
-				Expect(Load(configPath, flags, legacyOpts)).To(Succeed())
+				_, err := Load(configPath, flags, legacyOpts)
+				Expect(err).ToNot(HaveOccurred())
 
 				opts, err := legacyOpts.ToOptions()
 				Expect(err).ToNot(HaveOccurred())
@@ -1103,6 +1104,49 @@ var _ = Describe("Legacy Options", func() {
 		)
 	})
 
+	Context("Legacy Sessions", func() {
+		It("converts all options", func() {
+			legacy := LegacySessionOptions{
+				Type:   "redis",
+				Cookie: LegacyCookieStoreOptions{Minimal: true},
+				Redis: LegacyRedisStoreOptions{
+					ConnectionURL:          "redis://redis",
+					Username:               "user",
+					Password:               "password",
+					UseSentinel:            true,
+					SentinelPassword:       "sentinel-password",
+					SentinelMasterName:     "sentinel-master",
+					SentinelConnectionURLs: []string{"redis://sentinel"},
+					UseCluster:             true,
+					ClusterConnectionURLs:  []string{"redis://cluster"},
+					CAPath:                 "/ca.pem",
+					InsecureSkipTLSVerify:  true,
+					IdleTimeout:            30,
+				},
+			}
+
+			Expect(legacy.convert(time.Hour)).To(Equal(SessionOptions{
+				Type:    RedisSessionStoreType,
+				Refresh: time.Hour,
+				Cookie:  CookieStoreOptions{Minimal: ptr.To(true)},
+				Redis: RedisStoreOptions{
+					ConnectionURL:          "redis://redis",
+					Username:               "user",
+					Password:               "password",
+					UseSentinel:            ptr.To(true),
+					SentinelPassword:       "sentinel-password",
+					SentinelMasterName:     "sentinel-master",
+					SentinelConnectionURLs: []string{"redis://sentinel"},
+					UseCluster:             ptr.To(true),
+					ClusterConnectionURLs:  []string{"redis://cluster"},
+					CAPath:                 "/ca.pem",
+					InsecureSkipTLSVerify:  ptr.To(true),
+					IdleTimeout:            30,
+				},
+			}))
+		})
+	})
+
 	Context("Legacy Cookie", func() {
 		type convertCookieTableInput struct {
 			legacyCookie   LegacyCookie
@@ -1148,6 +1192,27 @@ var _ = Describe("Legacy Options", func() {
 			Entry("with all attributes", &convertCookieTableInput{
 				legacyCookie:   fullLegacyCookie,
 				expectedCookie: fullCookie,
+			}),
+			Entry("with same site modes and script access", &convertCookieTableInput{
+				legacyCookie: LegacyCookie{SameSite: "lax", CSRFSameSite: "none"},
+				expectedCookie: Cookie{
+					Secret:         &SecretSource{},
+					Insecure:       ptr.To(true),
+					ScriptAccess:   ScriptAccessAllowed,
+					SameSite:       SameSiteLax,
+					CSRFSameSite:   SameSiteNone,
+					CSRFPerRequest: ptr.To(false),
+				},
+			}),
+			Entry("with an unknown same site mode, which is left to the validation", &convertCookieTableInput{
+				legacyCookie: LegacyCookie{Secure: true, HTTPOnly: true, SameSite: "unknown"},
+				expectedCookie: Cookie{
+					Secret:         &SecretSource{},
+					Insecure:       ptr.To(false),
+					ScriptAccess:   ScriptAccessDenied,
+					SameSite:       "unknown",
+					CSRFPerRequest: ptr.To(false),
+				},
 			}),
 		)
 	})
