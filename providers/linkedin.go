@@ -103,5 +103,5 @@ func (p *LinkedInProvider) GetEmailAddress(ctx context.Context, s *sessions.Sess
 
 // ValidateSession validates the AccessToken
 func (p *LinkedInProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeLinkedInHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeLinkedInHeader(s.AccessToken))
 }

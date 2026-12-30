@@ -285,5 +285,5 @@ func (p *LoginGovProvider) GetLoginURL(redirectURI, state, _ string, extraParams
 
 // ValidateSession validates the AccessToken
 func (p *LoginGovProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeOIDCHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeOIDCHeader(s.AccessToken))
 }

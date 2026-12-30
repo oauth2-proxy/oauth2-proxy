@@ -105,5 +105,5 @@ func (p *SourceHutProvider) EnrichSession(ctx context.Context, s *sessions.Sessi
 
 // ValidateSession validates the AccessToken
 func (p *SourceHutProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeOIDCHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeOIDCHeader(s.AccessToken))
 }

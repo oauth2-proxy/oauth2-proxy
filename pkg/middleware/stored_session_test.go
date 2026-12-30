@@ -637,6 +637,74 @@ var _ = Describe("Stored Session Suite", func() {
 		)
 	})
 
+	Context("when the provider cannot validate the session", func() {
+		DescribeTable("keeps validation due and only accepts the session once it is validated",
+			func(refreshToken string, savedToken string) {
+				created := time.Now().Add(-5 * time.Minute)
+				stored := sessionsapi.SessionState{RefreshToken: refreshToken, CreatedAt: &created}
+				cleared := false
+				available := false
+
+				handler := NewStoredSessionLoader(&StoredSessionLoaderOptions{
+					SessionStore: &fakeSessionStore{
+						LoadFunc: func(*http.Request) (*sessionsapi.SessionState, error) {
+							session := stored
+							return &session, nil
+						},
+						SaveFunc: func(_ http.ResponseWriter, _ *http.Request, s *sessionsapi.SessionState) error {
+							stored = *s
+							return nil
+						},
+						ClearFunc: func(http.ResponseWriter, *http.Request) error {
+							cleared = true
+							return nil
+						},
+					},
+					RefreshPeriod: time.Minute,
+					RefreshSession: func(_ context.Context, s *sessionsapi.SessionState) (bool, error) {
+						if s.RefreshToken == notImplemented {
+							return false, providers.ErrNotImplemented
+						}
+						s.RefreshToken = refreshed
+						return true, nil
+					},
+					ValidateSession: func(_ context.Context, s *sessionsapi.SessionState) bool {
+						// Other requests may read the session while it is being validated.
+						if refreshToken == notImplemented {
+							Expect(stored.CreatedAt).To(Equal(&created))
+						}
+						s.ValidationUnavailable = !available
+						return available
+					},
+				})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+				serve := func() *middlewareapi.RequestScope {
+					scope := &middlewareapi.RequestScope{}
+					req := middlewareapi.AddRequestScope(httptest.NewRequest("", "/", nil), scope)
+					handler.ServeHTTP(httptest.NewRecorder(), req)
+					return scope
+				}
+
+				for i := 0; i < 2; i++ {
+					scope := serve()
+					Expect(scope.Session).To(BeNil())
+					Expect(scope.SessionValidationUnavailable).To(BeTrue())
+					Expect(stored.CreatedAt).To(Equal(&created))
+					Expect(stored.RefreshToken).To(Equal(savedToken))
+				}
+
+				available = true
+				scope := serve()
+				Expect(scope.Session).ToNot(BeNil())
+				Expect(scope.SessionValidationUnavailable).To(BeFalse())
+				Expect(stored.CreatedAt.After(created)).To(BeTrue())
+				Expect(cleared).To(BeFalse())
+			},
+			Entry("when the provider doesn't implement refresh", notImplemented, notImplemented),
+			Entry("when the provider refreshed the session", refresh, refreshed),
+		)
+	})
+
 	Context("refreshSession", func() {
 		type refreshSessionWithProviderTableInput struct {
 			session     *sessionsapi.SessionState
@@ -702,8 +770,8 @@ var _ = Describe("Stored Session Suite", func() {
 				session: &sessionsapi.SessionState{
 					RefreshToken: notImplemented,
 				},
-				expectedErr: nil,
-				expectSaved: true,
+				expectedErr: providers.ErrNotImplemented,
+				expectSaved: false,
 			}),
 			Entry("when the provider returns an error", refreshSessionWithProviderTableInput{
 				session: &sessionsapi.SessionState{

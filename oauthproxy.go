@@ -68,6 +68,10 @@ var (
 	// ErrAccessDenied means the user should receive a 401 Unauthorized response
 	ErrAccessDenied = errors.New("access denied")
 
+	// ErrSessionValidationUnavailable means the provider could not be asked whether
+	// the session is still valid, so the user should receive a 503 response
+	ErrSessionValidationUnavailable = errors.New("session validation is unavailable")
+
 	//go:embed static/*
 	staticFiles embed.FS
 )
@@ -1054,6 +1058,10 @@ func (p *OAuthProxy) enrichSessionState(ctx context.Context, s *sessionsapi.Sess
 // and optional authorization).
 func (p *OAuthProxy) AuthOnly(rw http.ResponseWriter, req *http.Request) {
 	session, err := p.getAuthenticatedSession(rw, req)
+	if errors.Is(err, ErrSessionValidationUnavailable) {
+		http.Error(rw, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(rw, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
@@ -1107,6 +1115,14 @@ func (p *OAuthProxy) Proxy(rw http.ResponseWriter, req *http.Request) {
 		} else {
 			p.SignInPage(rw, req, http.StatusForbidden)
 		}
+
+	case ErrSessionValidationUnavailable:
+		// Don't start a login, the session may still be valid
+		if p.forceJSONErrors || isAjax(req) || p.isAPIPath(req) {
+			p.errorJSON(rw, http.StatusServiceUnavailable)
+			return
+		}
+		p.ErrorPage(rw, req, http.StatusServiceUnavailable, "The session could not be validated")
 
 	case ErrAccessDenied:
 		if p.forceJSONErrors {
@@ -1175,6 +1191,7 @@ func (p *OAuthProxy) getOAuthRedirectURI(req *http.Request) string {
 // Returns:
 // - `nil, ErrNeedsLogin` if user needs to login.
 // - `nil, ErrAccessDenied` if the authenticated user is not authorized
+// - `nil, ErrSessionValidationUnavailable` if the session could not be validated
 // Set-Cookie headers may be set on the response as a side-effect of calling this method.
 func (p *OAuthProxy) getAuthenticatedSession(rw http.ResponseWriter, req *http.Request) (*sessionsapi.SessionState, error) {
 	session := middlewareapi.GetRequestScope(req).Session
@@ -1185,6 +1202,9 @@ func (p *OAuthProxy) getAuthenticatedSession(rw http.ResponseWriter, req *http.R
 	}
 
 	if session == nil {
+		if middlewareapi.GetRequestScope(req).SessionValidationUnavailable {
+			return nil, ErrSessionValidationUnavailable
+		}
 		return nil, ErrNeedsLogin
 	}
 

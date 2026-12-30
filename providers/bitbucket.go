@@ -96,7 +96,7 @@ func (p *BitbucketProvider) setRepository(repository string) {
 
 // ValidateSession validates the AccessToken using a Bearer token header
 func (p *BitbucketProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeOIDCHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeOIDCHeader(s.AccessToken))
 }
 
 // GetEmailAddress returns the email of the authenticated user
