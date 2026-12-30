@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3653](https://github.com/oauth2-proxy/oauth2-proxy/pull/3653) fix: keep the session when the validate URL is unavailable (@YanpengQi7)
+
 # V7.15.6
 
 ## Release Highlights
