@@ -93,7 +93,7 @@ func (vtTest *ValidateSessionStateTest) Close() {
 func TestValidateSessionValidToken(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	defer vtTest.Close()
-	assert.Equal(t, true, validateToken(context.Background(), vtTest.provider, "foobar", nil))
+	assert.Equal(t, true, validateToken(context.Background(), vtTest.provider, &sessions.SessionState{AccessToken: "foobar"}, nil))
 }
 
 func TestValidateSessionValidTokenWithHeaders(t *testing.T) {
@@ -102,41 +102,58 @@ func TestValidateSessionValidTokenWithHeaders(t *testing.T) {
 	vtTest.header = make(http.Header)
 	vtTest.header.Set("Authorization", "Bearer foobar")
 	assert.Equal(t, true,
-		validateToken(context.Background(), vtTest.provider, "foobar", vtTest.header))
+		validateToken(context.Background(), vtTest.provider, &sessions.SessionState{AccessToken: "foobar"}, vtTest.header))
 }
 
 func TestValidateSessionEmptyToken(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	defer vtTest.Close()
-	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, "", nil))
+	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, &sessions.SessionState{}, nil))
 }
 
 func TestValidateSessionEmptyValidateURL(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	defer vtTest.Close()
 	vtTest.provider.Data().ValidateURL = nil
-	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, "foobar", nil))
+	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, &sessions.SessionState{AccessToken: "foobar"}, nil))
 }
 
 func TestValidateSessionRequestNetworkFailure(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	// Close immediately to simulate a network failure
 	vtTest.Close()
-	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, "foobar", nil))
+	session := &sessions.SessionState{AccessToken: "foobar"}
+	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, session, nil))
+	assert.Equal(t, true, session.ValidationUnavailable)
+}
+
+func TestValidateSessionServerError(t *testing.T) {
+	vtTest := NewValidateSessionTest()
+	defer vtTest.Close()
+	vtTest.responseCode = 503
+	session := &sessions.SessionState{AccessToken: "foobar"}
+	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, session, nil))
+	assert.Equal(t, true, session.ValidationUnavailable)
+
+	vtTest.responseCode = 200
+	assert.Equal(t, true, validateToken(context.Background(), vtTest.provider, session, nil))
+	assert.Equal(t, false, session.ValidationUnavailable)
 }
 
 func TestValidateSessionExpiredToken(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	defer vtTest.Close()
 	vtTest.responseCode = 401
-	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, "foobar", nil))
+	session := &sessions.SessionState{AccessToken: "foobar"}
+	assert.Equal(t, false, validateToken(context.Background(), vtTest.provider, session, nil))
+	assert.Equal(t, false, session.ValidationUnavailable)
 }
 
 func TestValidateSessionValidateURLWithQueryParams(t *testing.T) {
 	vtTest := NewValidateSessionTest()
 	defer vtTest.Close()
 	vtTest.provider.Data().ValidateURL, _ = url.Parse(vtTest.provider.Data().ValidateURL.String() + "?query_param1=true&query_param2=test")
-	assert.Equal(t, true, validateToken(context.Background(), vtTest.provider, "foobar", nil))
+	assert.Equal(t, true, validateToken(context.Background(), vtTest.provider, &sessions.SessionState{AccessToken: "foobar"}, nil))
 }
 
 func TestStripTokenNotPresent(t *testing.T) {

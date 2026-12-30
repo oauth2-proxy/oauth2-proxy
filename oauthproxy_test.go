@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/coreos/go-oidc/v3/oidc"
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
@@ -4620,4 +4621,82 @@ func TestIdTokenPlaceholderInSignOut(t *testing.T) {
 	newLocation := rw.Header().Values("Location")[0]
 
 	assert.Equal(t, "https://my-oidc-provider.example.com/sign_out_page?id_token_hint=eYjjjjjj.vvvv.ddd&post_logout_redirect_uri=https://my-app.example.com/", newLocation)
+}
+
+func TestProviderOutageKeepsSession(t *testing.T) {
+	for _, storeType := range []string{options.CookieSessionStoreType, options.RedisSessionStoreType} {
+		t.Run(storeType, func(t *testing.T) {
+			var validateCode atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(int(validateCode.Load()))
+			}))
+			t.Cleanup(provider.Close)
+
+			opts := baseTestOptions()
+			opts.Cookie.Secure = false
+			opts.Cookie.Refresh = time.Minute
+			opts.Providers[0].Type = options.KeycloakProvider
+			opts.Providers[0].ValidateURL = provider.URL
+			if storeType == options.RedisSessionStoreType {
+				redis, err := miniredis.Run()
+				require.NoError(t, err)
+				t.Cleanup(redis.Close)
+				opts.Session.Type = storeType
+				opts.Session.Redis.ConnectionURL = "redis://" + redis.Addr()
+			}
+			require.NoError(t, validation.Validate(opts))
+			proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+			require.NoError(t, err)
+
+			jar := map[string]*http.Cookie{}
+			keepCookies := func(rw *httptest.ResponseRecorder) {
+				for _, c := range rw.Result().Cookies() {
+					if c.Value == "" {
+						delete(jar, c.Name)
+						continue
+					}
+					jar[c.Name] = c
+				}
+			}
+			get := func(path string, header http.Header) int {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				for k, v := range header {
+					req.Header[k] = v
+				}
+				for _, c := range jar {
+					req.AddCookie(c)
+				}
+				rw := httptest.NewRecorder()
+				proxy.ServeHTTP(rw, req)
+				keepCookies(rw)
+				return rw.Code
+			}
+
+			signIn := func() {
+				created := time.Now().Add(-time.Hour)
+				rw := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				require.NoError(t, proxy.sessionStore.Save(rw, req, &sessions.SessionState{
+					Email: "john.doe@example.com", AccessToken: "token", CreatedAt: &created,
+				}))
+				keepCookies(rw)
+			}
+
+			signIn()
+			validateCode.Store(http.StatusInternalServerError)
+			assert.Equal(t, http.StatusServiceUnavailable, get("/", nil))
+			assert.Equal(t, http.StatusServiceUnavailable, get("/", http.Header{"Accept": {"application/json"}}))
+			assert.Equal(t, http.StatusServiceUnavailable, get("/oauth2/auth", nil))
+			assert.NotEmpty(t, jar)
+
+			validateCode.Store(http.StatusOK)
+			assert.Equal(t, http.StatusAccepted, get("/oauth2/auth", nil))
+
+			// A rejected session is still removed.
+			signIn()
+			validateCode.Store(http.StatusUnauthorized)
+			assert.Equal(t, http.StatusUnauthorized, get("/oauth2/auth", nil))
+			assert.Empty(t, jar)
+		})
+	}
 }

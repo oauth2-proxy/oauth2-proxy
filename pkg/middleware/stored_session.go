@@ -32,6 +32,10 @@ const (
 	sessionRefreshRetryPeriod = 10 * time.Millisecond
 )
 
+// errValidationUnavailable means the provider could not be asked whether the
+// session is still valid. The session must not be used, but must be kept.
+var errValidationUnavailable = errors.New("session validation is unavailable")
+
 // isFatalRefreshError checks if a refresh error indicates a revoked or
 // non-existent session that should be immediately invalidated.
 // Fatal errors indicate the session is no longer valid at the provider level.
@@ -116,7 +120,10 @@ func (s *storedSessionLoader) loadSession(next http.Handler) http.Handler {
 		}
 
 		session, err := s.getValidatedSession(rw, req)
-		if err != nil && !errors.Is(err, http.ErrNoCookie) {
+		if errors.Is(err, errValidationUnavailable) {
+			logger.Errorf("Error loading cookied session: %v, keeping session", err)
+			scope.SessionValidationUnavailable = true
+		} else if err != nil && !errors.Is(err, http.ErrNoCookie) {
 			// In the case when there was an error loading the session,
 			// we should clear the session
 			logger.Errorf("Error loading cookied session: %v, removing session", err)
@@ -143,7 +150,7 @@ func (s *storedSessionLoader) getValidatedSession(rw http.ResponseWriter, req *h
 
 	err = s.refreshSessionIfNeeded(rw, req, session)
 	if err != nil {
-		return nil, fmt.Errorf("error refreshing access token for session (%s): %v", session, err)
+		return nil, fmt.Errorf("error refreshing access token for session (%s): %w", session, err)
 	}
 
 	return session, nil
@@ -215,7 +222,10 @@ func (s *storedSessionLoader) refreshSessionIfNeeded(rw http.ResponseWriter, req
 
 	// We are holding the lock and the session needs a refresh
 	logger.Printf("Refreshing session - User: %s; SessionAge: %s", session.User, session.Age())
-	if err := s.refreshSession(rw, req, session); err != nil {
+	createdAt := session.CreatedAt
+	err = s.refreshSession(rw, req, session)
+	refreshNotImplemented := errors.Is(err, providers.ErrNotImplemented)
+	if err != nil && !refreshNotImplemented {
 		logger.Errorf("Unable to refresh session: %v", err)
 
 		// Check if this is a fatal error that indicates the session is revoked
@@ -237,7 +247,24 @@ func (s *storedSessionLoader) refreshSessionIfNeeded(rw http.ResponseWriter, req
 	}
 
 	// Validate all sessions after any Redeem/Refresh operation (fail or success)
-	return s.validateSession(req.Context(), session)
+	err = s.validateSession(req.Context(), session)
+	switch {
+	case err == nil && refreshNotImplemented:
+		// Reset the refresh timer so that `ValidateSession` isn't triggered on every
+		// subsequent request. Only do this after validating the session: once the
+		// timer is reset, other requests use the session without validating it.
+		if err := s.resetRefreshTimer(rw, req, session); err != nil {
+			logger.Errorf("Unable to reset the refresh timer: %v", err)
+		}
+	case errors.Is(err, errValidationUnavailable) && session.CreatedAt != createdAt:
+		// The refreshed tokens were already saved with a new timer. Put the old one
+		// back, so that the next request validates the session again.
+		session.CreatedAt = createdAt
+		if err := s.store.Save(rw, req, session); err != nil {
+			logger.Errorf("Unable to restore the refresh timer: %v", err)
+		}
+	}
+	return err
 }
 
 // needsRefresh determines whether we should attempt to refresh a session or not.
@@ -247,20 +274,14 @@ func needsRefresh(refreshPeriod time.Duration, session *sessionsapi.SessionState
 
 // refreshSession attempts to refresh the session with the provider
 // and will save the session if it was updated.
+// It returns `ErrNotImplemented` if the provider doesn't implement `RefreshSession`.
 func (s *storedSessionLoader) refreshSession(rw http.ResponseWriter, req *http.Request, session *sessionsapi.SessionState) error {
 	refreshed, err := s.sessionRefresher(req.Context(), session)
-	if err != nil && !errors.Is(err, providers.ErrNotImplemented) {
-		return fmt.Errorf("error refreshing tokens: %v", err)
-	}
-
-	// HACK:
-	// Providers that don't implement `RefreshSession` use the default
-	// implementation which returns `ErrNotImplemented`.
-	// Pretend it refreshed to reset the refresh timer so that `ValidateSession`
-	// isn't triggered every subsequent request and is only called once during
-	// this request.
 	if errors.Is(err, providers.ErrNotImplemented) {
-		refreshed = true
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("error refreshing tokens: %v", err)
 	}
 
 	// Session not refreshed, nothing to persist.
@@ -269,13 +290,15 @@ func (s *storedSessionLoader) refreshSession(rw http.ResponseWriter, req *http.R
 		return nil
 	}
 
-	// If we refreshed, update the `CreatedAt` time to reset the refresh timer
-	// (In case underlying provider implementations forget)
-	session.CreatedAtNow()
+	// If we refreshed, reset the refresh timer (in case underlying provider
+	// implementations forget) and save the session.
+	return s.resetRefreshTimer(rw, req, session)
+}
 
-	// Because the session was refreshed, make sure to save it
-	err = s.store.Save(rw, req, session)
-	if err != nil {
+// resetRefreshTimer updates the `CreatedAt` time and saves the session.
+func (s *storedSessionLoader) resetRefreshTimer(rw http.ResponseWriter, req *http.Request, session *sessionsapi.SessionState) error {
+	session.CreatedAtNow()
+	if err := s.store.Save(rw, req, session); err != nil {
 		logger.PrintAuthf(session.Email, req, logger.AuthError, "error saving session: %v", err)
 		return fmt.Errorf("error saving session: %v", err)
 	}
@@ -284,13 +307,17 @@ func (s *storedSessionLoader) refreshSession(rw http.ResponseWriter, req *http.R
 
 // validateSession checks whether the session has expired and performs
 // provider validation on the session.
-// An error implies the session is not longer valid.
+// An error implies the session is not longer valid, except for
+// `errValidationUnavailable`.
 func (s *storedSessionLoader) validateSession(ctx context.Context, session *sessionsapi.SessionState) error {
 	if session.IsExpired() {
 		return errors.New("session is expired")
 	}
 
 	if !s.sessionValidator(ctx, session) {
+		if session.ValidationUnavailable {
+			return errValidationUnavailable
+		}
 		return errors.New("session is invalid")
 	}
 

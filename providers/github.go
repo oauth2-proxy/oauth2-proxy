@@ -149,7 +149,7 @@ func (p *GitHubProvider) EnrichSession(ctx context.Context, s *sessions.SessionS
 
 // ValidateSession validates the AccessToken
 func (p *GitHubProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeGitHubHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeGitHubHeader(s.AccessToken))
 }
 
 func (p *GitHubProvider) hasOrg(s *sessions.SessionState) error {

@@ -36,6 +36,10 @@ type SessionState struct {
 	Clock     func() time.Time `msgpack:"-"` // override for time.Now, for testing
 	Lock      Lock             `msgpack:"-"`
 	Refreshed bool             `msgpack:"-"` // indicates whether the session was refreshed
+
+	// ValidationUnavailable is set when validation failed because the provider
+	// could not be asked, not because it rejected the session.
+	ValidationUnavailable bool `msgpack:"-"`
 }
 
 func (s *SessionState) now() time.Time {

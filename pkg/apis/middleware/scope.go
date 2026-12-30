@@ -42,6 +42,10 @@ type RequestScope struct {
 	// ClearSession indicates whether the user should be logged out or not.
 	ClearSession bool
 
+	// SessionValidationUnavailable indicates that there is a session, but the
+	// provider could not be asked whether it is still valid.
+	SessionValidationUnavailable bool
+
 	// SessionRevalidated indicates whether the session has been revalidated since
 	// it was loaded or not.
 	SessionRevalidated bool

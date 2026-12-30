@@ -455,5 +455,5 @@ func getEmailFromJSON(json *simplejson.Json) (string, error) {
 
 // ValidateSession validates the AccessToken
 func (p *AzureProvider) ValidateSession(ctx context.Context, s *sessions.SessionState) bool {
-	return validateToken(ctx, p, s.AccessToken, makeAzureHeader(s.AccessToken))
+	return validateToken(ctx, p, s, makeAzureHeader(s.AccessToken))
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests"
 )
@@ -46,14 +47,17 @@ func stripParam(param, endpoint string) string {
 	return endpoint
 }
 
-// validateToken returns true if token is valid
-func validateToken(ctx context.Context, p Provider, accessToken string, header http.Header) bool {
-	if accessToken == "" || p.Data().ValidateURL == nil || p.Data().ValidateURL.String() == "" {
+// validateToken returns true if the session's access token is valid.
+// If the validate URL is unreachable or returns a server error, it returns false
+// and sets ValidationUnavailable on the session.
+func validateToken(ctx context.Context, p Provider, s *sessions.SessionState, header http.Header) bool {
+	s.ValidationUnavailable = false
+	if s.AccessToken == "" || p.Data().ValidateURL == nil || p.Data().ValidateURL.String() == "" {
 		return false
 	}
 	endpoint := p.Data().ValidateURL.String()
 	if len(header) == 0 {
-		params := url.Values{"access_token": {accessToken}}
+		params := url.Values{"access_token": {s.AccessToken}}
 		if hasQueryParams(endpoint) {
 			endpoint = endpoint + "&" + params.Encode()
 		} else {
@@ -68,6 +72,7 @@ func validateToken(ctx context.Context, p Provider, accessToken string, header h
 	if result.Error() != nil {
 		logger.Errorf("GET %s", stripToken(endpoint))
 		logger.Errorf("token validation request failed: %s", result.Error())
+		s.ValidationUnavailable = true
 		return false
 	}
 
@@ -77,6 +82,7 @@ func validateToken(ctx context.Context, p Provider, accessToken string, header h
 		return true
 	}
 	logger.Errorf("token validation request failed: status %d - %s", result.StatusCode(), result.Body())
+	s.ValidationUnavailable = result.StatusCode() >= http.StatusInternalServerError
 	return false
 }
 
