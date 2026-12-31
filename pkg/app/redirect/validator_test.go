@@ -57,6 +57,11 @@ var _ = Describe("Validator suite", func() {
 				validator := NewValidator(testAllowedDomains)
 				Expect(validator.IsValidRedirect(testRedirect)).To(Equal(expected))
 			},
+			Entry("Valid Uppercase HTTP", "HTTP://foo.bar/redirect", true),
+			Entry("Valid Uppercase HTTPS", "HTTPS://foo.bar/redirect", true),
+			Entry("Valid Mixed-Case HTTPS", "HtTpS://foo.bar/redirect", true),
+			Entry("Invalid Uppercase HTTP Domain", "HTTP://evil.corp/redirect", false),
+			Entry("Invalid Uppercase HTTPS Domain", "HTTPS://evil.corp/redirect", false),
 			Entry("No Redirect", "", false),
 			Entry("Single Slash", "/redirect", true),
 			Entry("Double Slash", "//redirect", false),
