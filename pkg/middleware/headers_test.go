@@ -189,8 +189,8 @@ var _ = Describe("Headers Suite", func() {
 							ClaimSource: &options.ClaimSource{
 								Claim: "user",
 								BasicAuthPassword: &options.SecretSource{
-									Value:   []byte(base64.StdEncoding.EncodeToString([]byte("basic-password"))),
-									FromEnv: "SECRET_ENV",
+									Value:    []byte(base64.URLEncoding.EncodeToString([]byte("basic-password"))),
+									FromFile: "secret-file",
 								},
 							},
 						},
@@ -204,7 +204,7 @@ var _ = Describe("Headers Suite", func() {
 				User: "user-123",
 			},
 			expectedHeaders: nil,
-			expectedErr:     "error building request header injector: error building request injector: error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile",
+			expectedErr:     "error building request header injector: error building request injector: error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value or fromFile",
 		}),
 		Entry("strips normalized variants before injecting", headersTableInput{
 			headers: []options.Header{
@@ -461,8 +461,8 @@ var _ = Describe("Headers Suite", func() {
 							ClaimSource: &options.ClaimSource{
 								Claim: "user",
 								BasicAuthPassword: &options.SecretSource{
-									Value:   []byte(base64.StdEncoding.EncodeToString([]byte("basic-password"))),
-									FromEnv: "SECRET_ENV",
+									Value:    []byte(base64.RawStdEncoding.EncodeToString([]byte("basic-password"))),
+									FromFile: "secret-file",
 								},
 							},
 						},
@@ -476,7 +476,7 @@ var _ = Describe("Headers Suite", func() {
 				User: "user-123",
 			},
 			expectedHeaders: nil,
-			expectedErr:     "error building response header injector: error building response injector: error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile",
+			expectedErr:     "error building response header injector: error building response injector: error building injector for header \"X-Auth-Request-Authorization\": error loading basicAuthPassword: secret source is invalid: exactly one entry required, specify either value or fromFile",
 		}),
 	)
 })

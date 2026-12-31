@@ -10,6 +10,7 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/encryption"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -25,13 +26,13 @@ var _ = Describe("CSRF Cookie Tests", func() {
 	BeforeEach(func() {
 		cookieOpts = &options.Cookie{
 			Name:           cookieName,
-			Secret:         cookieSecret,
+			Secret:         &options.SecretSource{Value: cookieSecret},
 			Domains:        []string{cookieDomain},
 			Path:           cookiePath,
 			Expire:         time.Hour,
-			Secure:         true,
-			HTTPOnly:       true,
-			CSRFPerRequest: false,
+			Insecure:       ptr.To(false),
+			ScriptAccess:   options.ScriptAccessDenied,
+			CSRFPerRequest: ptr.To(false),
 			CSRFExpire:     time.Hour,
 		}
 
@@ -118,8 +119,10 @@ var _ = Describe("CSRF Cookie Tests", func() {
 				Name:  privateCSRF.cookieName(),
 				Value: encoded,
 			}
+			cookieSecret, err := cookieOpts.GetSecret()
+			Expect(err).ToNot(HaveOccurred())
 
-			_, _, valid := encryption.Validate(cookie, cookieOpts.Secret, cookieOpts.CSRFExpire)
+			_, _, valid := encryption.Validate(cookie, cookieSecret, cookieOpts.CSRFExpire)
 			Expect(valid).To(BeTrue())
 		})
 
@@ -185,7 +188,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 				))
 				Expect(rw.Header().Get("Set-Cookie")).To(ContainSubstring(
 					fmt.Sprintf(
-						"; Path=%s; Domain=%s; Max-Age=%d; HttpOnly; Secure",
+						"; Path=%s; Domain=%s; Max-Age=%d; HttpOnly; Secure; SameSite=Lax",
 						cookiePath,
 						cookieDomain,
 						int(cookieOpts.CSRFExpire.Seconds()),
@@ -263,7 +266,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 				Expect(rw.Header().Get("Set-Cookie")).To(Equal(
 					fmt.Sprintf(
-						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure",
+						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
 						privateCSRF.cookieName(),
 						cookiePath,
 						cookieDomain,
@@ -303,20 +306,20 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 			cookieOpts = &options.Cookie{
 				Name:           cookieName,
-				Secret:         cookieSecret,
+				Secret:         &options.SecretSource{Value: cookieSecret},
 				Domains:        []string{cookieDomain},
 				Path:           cookiePath,
 				Expire:         time.Hour,
-				Secure:         true,
-				HTTPOnly:       true,
-				CSRFPerRequest: false,
+				Insecure:       ptr.To(false),
+				ScriptAccess:   options.ScriptAccessDenied,
+				CSRFPerRequest: ptr.To(false),
 				CSRFExpire:     time.Hour,
 			}
 		})
 
 		It("Call SetCookie when CSRF SameSite is not defined. Expected result: CSRF cookie SameSite is the same as session cookie.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteLax
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -338,7 +341,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call SetCookie when CSRF SameSite is an empty string. Expected result: CSRF cookie SameSite is the same as session cookie.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteLax
 			cookieOpts.CSRFSameSite = ""
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
@@ -361,8 +364,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call SetCookie when CSRF SameSite is 'none'. Expected result: CSRF cookie SameSite is None.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
-			cookieOpts.CSRFSameSite = sameSiteNone
+			cookieOpts.SameSite = options.SameSiteLax
+			cookieOpts.CSRFSameSite = options.SameSiteNone
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -384,8 +387,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call SetCookie when CSRF SameSite is 'strict'. Expected result: CSRF cookie SameSite is Strict.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
-			cookieOpts.CSRFSameSite = sameSiteStrict
+			cookieOpts.SameSite = options.SameSiteLax
+			cookieOpts.CSRFSameSite = options.SameSiteStrict
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -407,8 +410,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call SetCookie when CSRF SameSite is 'lax'. Expected result: CSRF cookie SameSite is Lax.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteStrict
-			cookieOpts.CSRFSameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteStrict
+			cookieOpts.CSRFSameSite = options.SameSiteLax
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -430,7 +433,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call ClearCookie when CSRF SameSite is not defined. Expected result: CSRF cookie SameSite is the same as session cookie.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteLax
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -451,7 +454,7 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call ClearCookie when CSRF SameSite is an empty string. Expected result: CSRF cookie SameSite is the same as session cookie.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteLax
 			cookieOpts.CSRFSameSite = ""
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
@@ -473,8 +476,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call ClearCookie when CSRF SameSite is 'none'. Expected result: CSRF cookie SameSite is None.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
-			cookieOpts.CSRFSameSite = sameSiteNone
+			cookieOpts.SameSite = options.SameSiteLax
+			cookieOpts.CSRFSameSite = options.SameSiteNone
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -495,8 +498,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call ClearCookie when CSRF SameSite is 'strict'. Expected result: CSRF cookie SameSite is Strict.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteLax
-			cookieOpts.CSRFSameSite = sameSiteStrict
+			cookieOpts.SameSite = options.SameSiteLax
+			cookieOpts.CSRFSameSite = options.SameSiteStrict
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }
@@ -517,8 +520,8 @@ var _ = Describe("CSRF Cookie Tests", func() {
 
 		It("Call ClearCookie when CSRF SameSite is 'lax'. Expected result: CSRF cookie SameSite is Lax.", func() {
 			// prepare
-			cookieOpts.SameSite = sameSiteStrict
-			cookieOpts.CSRFSameSite = sameSiteLax
+			cookieOpts.SameSite = options.SameSiteStrict
+			cookieOpts.CSRFSameSite = options.SameSiteLax
 			CSRF, _ := NewCSRF(cookieOpts, "verifier")
 			rw := httptest.NewRecorder()
 			CSRF.(*csrf).clock = func() time.Time { return testNow }

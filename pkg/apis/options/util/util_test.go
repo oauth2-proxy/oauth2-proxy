@@ -11,13 +11,9 @@ import (
 
 var _ = Describe("GetSecretValue", func() {
 	var fileDir string
-	const secretEnvKey = "SECRET_ENV_KEY"
-	const secretEnvValue = "secret-env-value"
 	var secretFileValue = []byte("secret-file-value")
 
 	BeforeEach(func() {
-		os.Setenv(secretEnvKey, secretEnvValue)
-
 		var err error
 		fileDir, err = os.MkdirTemp("", "oauth2-proxy-util-get-secret-value")
 		Expect(err).ToNot(HaveOccurred())
@@ -25,7 +21,6 @@ var _ = Describe("GetSecretValue", func() {
 	})
 
 	AfterEach(func() {
-		os.Unsetenv(secretEnvKey)
 		os.RemoveAll(fileDir)
 	})
 
@@ -35,14 +30,6 @@ var _ = Describe("GetSecretValue", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(string(value)).To(Equal("secret-value-1"))
-	})
-
-	It("returns the correct value from the environment", func() {
-		value, err := GetSecretValue(&options.SecretSource{
-			FromEnv: secretEnvKey,
-		})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(value).To(BeEquivalentTo(secretEnvValue))
 	})
 
 	It("returns the correct value from a file", func() {
@@ -63,16 +50,16 @@ var _ = Describe("GetSecretValue", func() {
 
 	It("with no source set", func() {
 		value, err := GetSecretValue(&options.SecretSource{})
-		Expect(err).To(MatchError("secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile"))
+		Expect(err).To(MatchError("secret source is invalid: exactly one entry required, specify either value or fromFile"))
 		Expect(value).To(BeEmpty())
 	})
 
 	It("with multiple sources set", func() {
 		value, err := GetSecretValue(&options.SecretSource{
-			FromEnv:  secretEnvKey,
+			Value:    []byte("secret-value-1"),
 			FromFile: path.Join(fileDir, "secret-file"),
 		})
-		Expect(err).To(MatchError("secret source is invalid: exactly one entry required, specify either value, fromEnv or fromFile"))
+		Expect(err).To(MatchError("secret source is invalid: exactly one entry required, specify either value or fromFile"))
 		Expect(value).To(BeEmpty())
 	})
 })

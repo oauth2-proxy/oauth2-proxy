@@ -13,6 +13,7 @@ import (
 	pkgcookies "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/cookies"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/encryption"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 )
 
 const (
@@ -76,17 +77,11 @@ func (s *SessionStore) Clear(rw http.ResponseWriter, req *http.Request) error {
 
 	for _, c := range req.Cookies() {
 		if cookieNameRegex.MatchString(c.Name) {
-			sessionCookieOptions := &pkgcookies.CookieOptions{
-				Name:       c.Name,
-				Value:      "",
-				Domains:    s.Cookie.Domains,
-				Expiration: time.Hour * -1,
-				SameSite:   s.Cookie.SameSite,
-				Path:       s.Cookie.Path,
-				HTTPOnly:   s.Cookie.HTTPOnly,
-				Secure:     s.Cookie.Secure,
-			}
-			clearCookie := pkgcookies.MakeCookieFromOptions(req, sessionCookieOptions)
+			sessionCookieOptions := *s.Cookie
+			sessionCookieOptions.Name = c.Name
+			sessionCookieOptions.Expire = time.Hour * -1
+
+			clearCookie := pkgcookies.MakeCookieFromOptions(req, "", &sessionCookieOptions)
 
 			http.SetCookie(rw, clearCookie)
 		}
@@ -142,17 +137,7 @@ func (s *SessionStore) makeSessionCookie(req *http.Request, value []byte, now ti
 			return nil, err
 		}
 	}
-	sessionCookieOptions := &pkgcookies.CookieOptions{
-		Name:       s.Cookie.Name,
-		Value:      strValue,
-		Domains:    s.Cookie.Domains,
-		Expiration: s.Cookie.Expire,
-		SameSite:   s.Cookie.SameSite,
-		Path:       s.Cookie.Path,
-		HTTPOnly:   s.Cookie.HTTPOnly,
-		Secure:     s.Cookie.Secure,
-	}
-	c := pkgcookies.MakeCookieFromOptions(req, sessionCookieOptions)
+	c := pkgcookies.MakeCookieFromOptions(req, strValue, s.Cookie)
 	if len(c.String()) > maxCookieLength {
 		return splitCookie(c), nil
 	}
@@ -174,7 +159,7 @@ func NewCookieSessionStore(opts *options.SessionOptions, cookieOpts *options.Coo
 	return &SessionStore{
 		CookieCipher: cipher,
 		Cookie:       cookieOpts,
-		Minimal:      opts.Cookie.Minimal,
+		Minimal:      ptr.Deref(opts.Cookie.Minimal, options.DefaultCookieStoreMinimal),
 	}, nil
 }
 

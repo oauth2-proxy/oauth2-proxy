@@ -275,6 +275,8 @@ environment variables and flags), never by a mix of both:
 | Server | `server` | [server options](#legacy-server-options) |
 | Metrics server | `metricsServer` | [metrics server options](#legacy-metrics-server-options) |
 | Providers | `providers` | [provider options](#legacy-provider-options) |
+| Cookie | `cookie` | [cookie options](#legacy-cookie-options) |
+| Session | `session` | [session options](#legacy-session-options) |
 
 For each section, OAuth2 Proxy uses:
 
@@ -297,10 +299,16 @@ Setting legacy options by flag or in the config file for a section that the
 alpha configuration contains is a conflict. OAuth2 Proxy does not start and
 the error names each conflicting option.
 
-**Environment variables** of legacy options for these sections do not
-configure a section on their own and never cause a conflict. OAuth2 Proxy
-ignores them and logs a warning for each. They only take effect when the
-section is configured by legacy flags or config file options anyway.
+**Environment variables** of legacy options never cause a conflict. When the
+alpha configuration contains the section, OAuth2 Proxy ignores them and logs a
+warning for each. When it does not:
+
+- Environment variables for the cookie and session configure the section, just
+  like flags and config file options. For example, `OAUTH2_PROXY_COOKIE_SECRET`
+  keeps working until you add `cookie` to the alpha configuration.
+- Environment variables for all other sections do not configure a section on
+  their own. OAuth2 Proxy ignores them and logs a warning for each, unless the
+  section is configured by legacy flags or config file options anyway.
 
 OAuth2 Proxy logs a warning for each section that is configured by legacy
 options, listing the options you need to move to the alpha configuration.
@@ -309,8 +317,15 @@ Legacy options are always loaded and checked, also when they end up being
 ignored. An invalid value, for example in a leftover environment variable,
 stops OAuth2 Proxy from starting.
 
-Options that are not part of the alpha configuration yet, such as the cookie
-and session options, are not affected and are configured as before.
+Options that are not part of the alpha configuration yet, such as
+`email-domain` and `redirect-url`, are not affected and are configured as
+before.
+
+:::note
+The legacy option `cookie-refresh` belongs to the session section, where it is
+called `refresh`. The values of `sameSite` and `csrfSameSite` start with an
+upper case letter in the alpha configuration: `Lax`, `Strict` and `None`.
+:::
 
 ### Viewing the resulting configuration
 
@@ -327,11 +342,12 @@ The output contains every section, so it replaces all
 before using it.
 
 The output does not contain options that are not part of the alpha
-configuration yet, such as the cookie and session options. Keep those in your
-existing configuration.
+configuration yet, such as `email-domain` and `redirect-url`. Keep those in
+your existing configuration.
 
 :::warning
-The output contains secrets in plain text. This includes the values of
+The output contains secrets in plain text, such as the client secret, the
+cookie secret and Redis passwords. This includes the values of
 environment variables referenced in the alpha configuration, such as
 `${MY_SECRET}`: the reference is replaced by its value. A dollar sign in a
 value is written as `$$`, so that it is not read as a reference when the
@@ -348,9 +364,8 @@ configured by the alpha configuration.
 ### Legacy options of each section
 
 The following legacy flags/options belong to a section of the alpha
-configuration. Their respective environment variables are ignored unless the
-section is configured by legacy flags or config file options, as described
-above.
+configuration. See above for when their respective environment variables are
+used.
 
 #### Legacy upstream options
 
@@ -423,6 +438,40 @@ above.
 This also includes provider-specific options, such as options whose names include
 `oidc`, `azure`, `bitbucket`, `github`, `gitlab`, `google` or `keycloak`.
 
+#### Legacy cookie options
+
+- `cookie-name`/`cookie_name`
+- `cookie-secret`/`cookie_secret`
+- `cookie-secret-file`/`cookie_secret_file`
+- `cookie-domain`/`cookie_domains`
+- `cookie-path`/`cookie_path`
+- `cookie-expire`/`cookie_expire`
+- `cookie-secure`/`cookie_secure`
+- `cookie-httponly`/`cookie_httponly`
+- `cookie-samesite`/`cookie_samesite`
+- `cookie-csrf-per-request`/`cookie_csrf_per_request`
+- `cookie-csrf-per-request-limit`/`cookie_csrf_per_request_limit`
+- `cookie-csrf-expire`/`cookie_csrf_expire`
+- `cookie-csrf-samesite`/`cookie_csrf_samesite`
+
+#### Legacy session options
+
+- `cookie-refresh`/`cookie_refresh`
+- `session-cookie-minimal`/`session_cookie_minimal`
+- `session-store-type`/`session_store_type`
+- `redis-ca-path`/`redis_ca_path`
+- `redis-cluster-connection-urls`/`redis_cluster_connection_urls`
+- `redis-connection-idle-timeout`/`redis_connection_idle_timeout`
+- `redis-connection-url`/`redis_connection_url`
+- `redis-insecure-skip-tls-verify`/`redis_insecure_skip_tls_verify`
+- `redis-password`/`redis_password`
+- `redis-sentinel-connection-urls`/`redis_sentinel_connection_urls`
+- `redis-sentinel-master-name`/`redis_sentinel_master_name`
+- `redis-sentinel-password`/`redis_sentinel_password`
+- `redis-use-cluster`/`redis_use_cluster`
+- `redis-use-sentinel`/`redis_use_sentinel`
+- `redis-username`/`redis_username`
+
 ## Configuration Reference
 
 <!--- THIS FILE IS AUTOGENERATED!!! DO NOT EDIT!!! -->
@@ -456,7 +505,9 @@ They may change between releases without notice.
 | `injectResponseHeaders` | _[[]Header](#header)_ | InjectResponseHeaders is used to configure headers that should be added<br/>to responses from the proxy.<br/>This is typically used when using the proxy as an external authentication<br/>provider in conjunction with another proxy such as NGINX and its<br/>auth_request module.<br/>Headers may source values from either the authenticated user's session<br/>or from a static secret value. |
 | `server` | _[Server](#server)_ | Server is used to configure the HTTP(S) server for the proxy application.<br/>You may choose to run both HTTP and HTTPS servers simultaneously.<br/>This can be done by setting the BindAddress and the SecureBindAddress simultaneously.<br/>To use the secure server you must configure a TLS certificate and key. |
 | `metricsServer` | _[Server](#server)_ | MetricsServer is used to configure the HTTP(S) server for metrics.<br/>You may choose to run both HTTP and HTTPS servers simultaneously.<br/>This can be done by setting the BindAddress and the SecureBindAddress simultaneously.<br/>To use the secure server you must configure a TLS certificate and key. |
-| `providers` | _[Providers](#providers)_ | Providers is used to configure your provider. **Multiple-providers is not<br/>yet working.** [This feature is tracked in<br/>#925](https://github.com/oauth2-proxy/oauth2-proxy/issues/926) |
+| `providers` | _[Providers](#providers)_ | Providers is used to configure your provider.<br/>**Multiple-providers is not yet working.**<br/>[This feature is tracked in #925](https://github.com/oauth2-proxy/oauth2-proxy/issues/926) |
+| `cookie` | _[Cookie](#cookie)_ | Cookie is used to configure the cookies used by OAuth2 Proxy.<br/>This includes session and CSRF cookies. |
+| `session` | _[SessionOptions](#sessionoptions)_ | Session is used to configure session options used by OAuth2 Proxy.<br/>This includes session storage options. |
 
 ### AzureOptions
 
@@ -492,6 +543,37 @@ ClaimSource allows loading a header value from a claim within the session
 | `claim` | _string_ | Claim is the name of the claim in the session that the value should be<br/>loaded from. Available claims: `access_token` `id_token` `created_at`<br/>`expires_on` `refresh_token` `email` `user` `groups` `preferred_username`. |
 | `prefix` | _string_ | Prefix is an optional prefix that will be prepended to the value of the<br/>claim if it is non-empty. |
 | `basicAuthPassword` | _[SecretSource](#secretsource)_ | BasicAuthPassword converts this claim into a basic auth header.<br/>Note the value of claim will become the basic auth username and the<br/>basicAuthPassword will be used as the password value. |
+
+### Cookie
+
+(**Appears on:** [AlphaOptions](#alphaoptions))
+
+Cookie contains configuration options relating session and CSRF cookies
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | _string_ | Name is the name of the cookie |
+| `secret` | _[SecretSource](#secretsource)_ | Secret is the secret source used to encrypt/sign the cookie value |
+| `domains` | _[]string_ | Domains is a list of domains for which the cookie is valid |
+| `path` | _string_ | Path is the path for which the cookie is valid |
+| `expire` | _duration_ | Expire is the duration before the cookie expires.<br/>If set to 0, the cookie expires when the browser is closed.<br/>Default is 168h |
+| `insecure` | _bool_ | Insecure indicates whether the cookie allows to be sent over HTTP<br/>Default is false, which requires HTTPS |
+| `scriptAccess` | _[ScriptAccess](#scriptaccess)_ | ScriptAccess is a wrapper enum for HTTPOnly; indicates whether the<br/>cookie is accessible to JavaScript. Default is deny which translates<br/>to true for HTTPOnly, which helps mitigate certain XSS attacks |
+| `sameSite` | _[SameSiteMode](#samesitemode)_ | SameSite sets the SameSite attribute on the session cookies.<br/>Default is "Lax" |
+| `csrfSameSite` | _[SameSiteMode](#samesitemode)_ | CSRFSameSite sets the SameSite attribute on the CSRF cookies.<br/>Default is the value of SameSite |
+| `csrfPerRequest` | _bool_ | CSRFPerRequest indicates whether a unique CSRF token is generated for each request<br/>Enables parallel requests from clients (e.g., multiple tabs)<br/>Default is false, which uses a single CSRF token per session |
+| `csrfPerRequestLimit` | _int_ | CSRFPerRequestLimit sets a limit on the number of valid CSRF tokens when CSRFPerRequest is enabled<br/>Used to prevent unbounded memory growth from storing too many tokens |
+| `csrfExpire` | _duration_ | CSRFExpire sets the duration before a CSRF token expires.<br/>Default is 15m |
+
+### CookieStoreOptions
+
+(**Appears on:** [SessionOptions](#sessionoptions))
+
+CookieStoreOptions contains configuration options for the CookieSessionStore.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `minimal` | _bool_ | Minimal indicates whether to use minimal cookies for session storage<br/>Default is false |
 
 ### GitHubOptions
 
@@ -558,7 +640,6 @@ make up the header value
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `value` | _[]byte_ | Value expects a base64 encoded string value. |
-| `fromEnv` | _string_ | FromEnv expects the name of an environment variable. |
 | `fromFile` | _string_ | FromFile expects a path to a file containing the secret value. |
 | `claim` | _string_ | Claim is the name of the claim in the session that the value should be<br/>loaded from. Available claims: `access_token` `id_token` `created_at`<br/>`expires_on` `refresh_token` `email` `user` `groups` `preferred_username`. |
 | `prefix` | _string_ | Prefix is an optional prefix that will be prepended to the value of the<br/>claim if it is non-empty. |
@@ -762,9 +843,46 @@ AlphaConfig](https://oauth2-proxy.github.io/oauth2-proxy/configuration/alpha-con
 However, [**the feature to implement multiple providers is not
 complete**](https://github.com/oauth2-proxy/oauth2-proxy/issues/926).
 
+### RedisStoreOptions
+
+(**Appears on:** [SessionOptions](#sessionoptions))
+
+RedisStoreOptions contains configuration options for the RedisSessionStore.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `connectionURL` | _string_ | ConnectionURL is the Redis connection URL |
+| `username` | _string_ | Username is the Redis username |
+| `password` | _string_ | Password is the Redis password |
+| `useSentinel` | _bool_ | UseSentinel indicates whether to use Redis Sentinel<br/>Default is false |
+| `sentinelPassword` | _string_ | SentinelPassword is the Redis Sentinel password |
+| `sentinelMasterName` | _string_ | SentinelMasterName is the Redis Sentinel master name |
+| `sentinelConnectionURLs` | _[]string_ | SentinelConnectionURLs is a list of Redis Sentinel connection URLs |
+| `useCluster` | _bool_ | UseCluster indicates whether to use Redis Cluster<br/>Default is false |
+| `clusterConnectionURLs` | _[]string_ | ClusterConnectionURLs is a list of Redis Cluster connection URLs |
+| `caPath` | _string_ | CAPath is the path to the CA certificate for Redis TLS connections |
+| `insecureSkipTLSVerify` | _bool_ | InsecureSkipTLSVerify indicates whether to skip TLS verification for Redis connections |
+| `idleTimeout` | _int_ | IdleTimeout is the Redis connection idle timeout in seconds |
+
+### SameSiteMode
+#### (`string` alias)
+
+(**Appears on:** [Cookie](#cookie))
+
+SameSiteMode is an enum representing the different SameSite modes for cookies
+Available modes are "Lax", "Strict", "None", and "" (same as "Lax")
+
+### ScriptAccess
+#### (`string` alias)
+
+(**Appears on:** [Cookie](#cookie))
+
+ScriptAccess is an enum representing whether a cookie is accessible to JavaScript
+Available modes are "Allow", "Deny" (default behavior)
+
 ### SecretSource
 
-(**Appears on:** [ClaimSource](#claimsource), [HeaderValue](#headervalue), [TLS](#tls))
+(**Appears on:** [ClaimSource](#claimsource), [Cookie](#cookie), [HeaderValue](#headervalue), [TLS](#tls))
 
 SecretSource references an individual secret value.
 Only one source within the struct should be defined at any time.
@@ -772,7 +890,6 @@ Only one source within the struct should be defined at any time.
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `value` | _[]byte_ | Value expects a base64 encoded string value. |
-| `fromEnv` | _string_ | FromEnv expects the name of an environment variable. |
 | `fromFile` | _string_ | FromFile expects a path to a file containing the secret value. |
 
 ### Server
@@ -786,6 +903,26 @@ Server represents the configuration for an HTTP(S) server
 | `bindAddress` | _string_ | BindAddress is the address on which to serve traffic.<br/>Different types of bind addresses are supported:<br/>* `[http://]<addr>:<port>`<br/>* `fd:<int>` (case insensitive)<br/>* `unix://<path>`<br/>Unix sockets are created with default system umask mode, which can be overridden, e.g.: `unix://my-socket,mode=0777`<br/>Square brackets are required for ipv6 address, e.g. `http://[::1]:4180`<br/>Leave blank or set to "-" to disable. |
 | `secureBindAddress` | _string_ | SecureBindAddress is the address on which to serve secure traffic.<br/>Secure bind addresses need to respond with valid SSL and use the following format:<br/>* `[https://]<addr>:<port>`<br/>Square brackets are required for ipv6 address, e.g. `https://[::1]:4180`<br/>Leave blank or set to "-" to disable. |
 | `tls` | _[TLS](#tls)_ | TLS contains the information for loading the certificate and key for the<br/>secure traffic and further configuration for the TLS server. |
+
+### SessionOptions
+
+(**Appears on:** [AlphaOptions](#alphaoptions))
+
+SessionOptions contains configuration options for the SessionStore providers.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `type` | _[SessionStoreType](#sessionstoretype)_ | Type is the type of session store to use<br/>Options are "cookie" or "redis"<br/>Default is "cookie" |
+| `refresh` | _duration_ | Refresh is the duration after which the session is refreshable |
+| `cookie` | _[CookieStoreOptions](#cookiestoreoptions)_ | Cookie is the configuration options for the CookieSessionStore |
+| `redis` | _[RedisStoreOptions](#redisstoreoptions)_ | Redis is the configuration options for the RedisSessionStore |
+
+### SessionStoreType
+#### (`string` alias)
+
+(**Appears on:** [SessionOptions](#sessionoptions))
+
+
 
 ### TLS
 

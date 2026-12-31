@@ -1,6 +1,8 @@
 package options
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/testutil"
@@ -206,12 +208,12 @@ var _ = Describe("Legacy Options", func() {
 			URI:                   "",
 			Static:                ptr.To(true),
 			StaticCode:            &validStaticCode,
-			InsecureSkipTLSVerify: ptr.To(DefaultUpsteamInsecureSkipTLSVerify),
-			PassHostHeader:        ptr.To(DefaultStaticPassHostHeader),
-			ProxyWebSockets:       ptr.To(DefaultStaticProxyWebSockets),
-			FlushInterval:         ptr.To(DefaultUpstreamFlushInterval),
-			Timeout:               ptr.To(DefaultUpstreamTimeout),
-			DisableKeepAlives:     ptr.To(DefaultUpstreamDisableKeepAlives),
+			InsecureSkipTLSVerify: ptr.To(false),
+			PassHostHeader:        nil,
+			ProxyWebSockets:       nil,
+			FlushInterval:         nil,
+			Timeout:               nil,
+			DisableKeepAlives:     ptr.To(false),
 		}
 
 		invalidStatic := "static://abc"
@@ -222,12 +224,12 @@ var _ = Describe("Legacy Options", func() {
 			URI:                   "",
 			Static:                ptr.To(true),
 			StaticCode:            &invalidStaticCode,
-			InsecureSkipTLSVerify: ptr.To(DefaultUpsteamInsecureSkipTLSVerify),
-			PassHostHeader:        ptr.To(DefaultStaticPassHostHeader),
-			ProxyWebSockets:       ptr.To(DefaultStaticProxyWebSockets),
-			FlushInterval:         ptr.To(DefaultUpstreamFlushInterval),
-			Timeout:               ptr.To(DefaultUpstreamTimeout),
-			DisableKeepAlives:     ptr.To(DefaultUpstreamDisableKeepAlives),
+			InsecureSkipTLSVerify: ptr.To(false),
+			PassHostHeader:        nil,
+			ProxyWebSockets:       nil,
+			FlushInterval:         nil,
+			Timeout:               nil,
+			DisableKeepAlives:     ptr.To(false),
 		}
 
 		invalidHTTP := ":foo"
@@ -372,11 +374,9 @@ var _ = Describe("Legacy Options", func() {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim:  "user",
-						Prefix: "Basic ",
-						BasicAuthPassword: &SecretSource{
-							Value: []byte(basicAuthSecret),
-						},
+						Claim:             "user",
+						Prefix:            "Basic ",
+						BasicAuthPassword: &SecretSource{Value: []byte(basicAuthSecret)},
 					},
 				},
 			},
@@ -412,11 +412,9 @@ var _ = Describe("Legacy Options", func() {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim:  "email",
-						Prefix: "Basic ",
-						BasicAuthPassword: &SecretSource{
-							Value: []byte(basicAuthSecret),
-						},
+						Claim:             "email",
+						Prefix:            "Basic ",
+						BasicAuthPassword: &SecretSource{Value: []byte(basicAuthSecret)},
 					},
 				},
 			},
@@ -936,6 +934,25 @@ var _ = Describe("Legacy Options", func() {
 	})
 
 	Context("Legacy Providers", func() {
+		DescribeTable("loads and converts a Bitbucket workspace",
+			func(config string, args []string) {
+				configPath := filepath.Join(GinkgoT().TempDir(), "oauth2-proxy.cfg")
+				Expect(os.WriteFile(configPath, []byte(config), 0600)).To(Succeed())
+
+				flags := NewLegacyFlagSet()
+				Expect(flags.Parse(args)).To(Succeed())
+				legacyOpts := NewLegacyOptions()
+				_, err := Load(configPath, flags, legacyOpts)
+				Expect(err).ToNot(HaveOccurred())
+
+				opts, err := legacyOpts.ToOptions()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(opts.Providers[0].BitbucketConfig.Workspace).To(Equal("myworkspace"))
+			},
+			Entry("from config", "provider=\"bitbucket\"\nbitbucket_workspace=\"myworkspace\"\n", nil),
+			Entry("from flags", "", []string{"--provider=bitbucket", "--bitbucket-workspace=myworkspace"}),
+		)
+
 		type convertProvidersTableInput struct {
 			legacyProvider    LegacyProvider
 			expectedProviders Providers
@@ -1083,6 +1100,119 @@ var _ = Describe("Legacy Options", func() {
 				legacyProvider:    legacyConfigLegacyProvider,
 				expectedProviders: Providers{internalConfigProvider},
 				errMsg:            "",
+			}),
+		)
+	})
+
+	Context("Legacy Sessions", func() {
+		It("converts all options", func() {
+			legacy := LegacySessionOptions{
+				Type:   "redis",
+				Cookie: LegacyCookieStoreOptions{Minimal: true},
+				Redis: LegacyRedisStoreOptions{
+					ConnectionURL:          "redis://redis",
+					Username:               "user",
+					Password:               "password",
+					UseSentinel:            true,
+					SentinelPassword:       "sentinel-password",
+					SentinelMasterName:     "sentinel-master",
+					SentinelConnectionURLs: []string{"redis://sentinel"},
+					UseCluster:             true,
+					ClusterConnectionURLs:  []string{"redis://cluster"},
+					CAPath:                 "/ca.pem",
+					InsecureSkipTLSVerify:  true,
+					IdleTimeout:            30,
+				},
+			}
+
+			Expect(legacy.convert(time.Hour)).To(Equal(SessionOptions{
+				Type:    RedisSessionStoreType,
+				Refresh: time.Hour,
+				Cookie:  CookieStoreOptions{Minimal: ptr.To(true)},
+				Redis: RedisStoreOptions{
+					ConnectionURL:          "redis://redis",
+					Username:               "user",
+					Password:               "password",
+					UseSentinel:            ptr.To(true),
+					SentinelPassword:       "sentinel-password",
+					SentinelMasterName:     "sentinel-master",
+					SentinelConnectionURLs: []string{"redis://sentinel"},
+					UseCluster:             ptr.To(true),
+					ClusterConnectionURLs:  []string{"redis://cluster"},
+					CAPath:                 "/ca.pem",
+					InsecureSkipTLSVerify:  ptr.To(true),
+					IdleTimeout:            30,
+				},
+			}))
+		})
+	})
+
+	Context("Legacy Cookie", func() {
+		type convertCookieTableInput struct {
+			legacyCookie   LegacyCookie
+			expectedCookie Cookie
+		}
+
+		// Test cases and expected outcomes
+		fullCookie := Cookie{
+			Name:                "_oauth2_proxy",
+			Secret:              &SecretSource{},
+			Domains:             nil,
+			Path:                "/",
+			Expire:              time.Duration(168) * time.Hour,
+			Insecure:            ptr.To(false),
+			ScriptAccess:        ScriptAccessDenied,
+			SameSite:            "",
+			CSRFPerRequest:      ptr.To(false),
+			CSRFPerRequestLimit: 0,
+			CSRFExpire:          time.Duration(15) * time.Minute,
+		}
+
+		fullLegacyCookie := LegacyCookie{
+			Name:                "_oauth2_proxy",
+			Secret:              "",
+			Domains:             nil,
+			Path:                "/",
+			Expire:              time.Duration(168) * time.Hour,
+			Refresh:             time.Duration(0),
+			Secure:              true,
+			HTTPOnly:            true,
+			SameSite:            "",
+			CSRFPerRequest:      false,
+			CSRFPerRequestLimit: 0,
+			CSRFExpire:          time.Duration(15) * time.Minute,
+		}
+
+		DescribeTable("convertLegacyCookie",
+			func(in *convertCookieTableInput) {
+				cookie := in.legacyCookie.convert()
+
+				Expect(cookie).To(BeEquivalentTo(in.expectedCookie))
+			},
+			Entry("with all attributes", &convertCookieTableInput{
+				legacyCookie:   fullLegacyCookie,
+				expectedCookie: fullCookie,
+			}),
+			Entry("with same site modes and script access", &convertCookieTableInput{
+				legacyCookie: LegacyCookie{SameSite: "lax", CSRFSameSite: "none"},
+				expectedCookie: Cookie{
+					Secret:         &SecretSource{},
+					Insecure:       ptr.To(true),
+					ScriptAccess:   ScriptAccessAllowed,
+					SameSite:       SameSiteLax,
+					CSRFSameSite:   SameSiteNone,
+					CSRFPerRequest: ptr.To(false),
+				},
+			}),
+			Entry("with an unknown same site mode, which is left to the validation", &convertCookieTableInput{
+				legacyCookie: LegacyCookie{Secure: true, HTTPOnly: true, SameSite: "unknown"},
+				expectedCookie: Cookie{
+					Secret:         &SecretSource{},
+					Insecure:       ptr.To(false),
+					ScriptAccess:   ScriptAccessDenied,
+					SameSite:       "unknown",
+					CSRFPerRequest: ptr.To(false),
+				},
 			}),
 		)
 	})

@@ -275,6 +275,8 @@ environment variables and flags), never by a mix of both:
 | Server | `server` | [server options](#legacy-server-options) |
 | Metrics server | `metricsServer` | [metrics server options](#legacy-metrics-server-options) |
 | Providers | `providers` | [provider options](#legacy-provider-options) |
+| Cookie | `cookie` | [cookie options](#legacy-cookie-options) |
+| Session | `session` | [session options](#legacy-session-options) |
 
 For each section, OAuth2 Proxy uses:
 
@@ -297,10 +299,16 @@ Setting legacy options by flag or in the config file for a section that the
 alpha configuration contains is a conflict. OAuth2 Proxy does not start and
 the error names each conflicting option.
 
-**Environment variables** of legacy options for these sections do not
-configure a section on their own and never cause a conflict. OAuth2 Proxy
-ignores them and logs a warning for each. They only take effect when the
-section is configured by legacy flags or config file options anyway.
+**Environment variables** of legacy options never cause a conflict. When the
+alpha configuration contains the section, OAuth2 Proxy ignores them and logs a
+warning for each. When it does not:
+
+- Environment variables for the cookie and session configure the section, just
+  like flags and config file options. For example, `OAUTH2_PROXY_COOKIE_SECRET`
+  keeps working until you add `cookie` to the alpha configuration.
+- Environment variables for all other sections do not configure a section on
+  their own. OAuth2 Proxy ignores them and logs a warning for each, unless the
+  section is configured by legacy flags or config file options anyway.
 
 OAuth2 Proxy logs a warning for each section that is configured by legacy
 options, listing the options you need to move to the alpha configuration.
@@ -309,8 +317,15 @@ Legacy options are always loaded and checked, also when they end up being
 ignored. An invalid value, for example in a leftover environment variable,
 stops OAuth2 Proxy from starting.
 
-Options that are not part of the alpha configuration yet, such as the cookie
-and session options, are not affected and are configured as before.
+Options that are not part of the alpha configuration yet, such as
+`email-domain` and `redirect-url`, are not affected and are configured as
+before.
+
+:::note
+The legacy option `cookie-refresh` belongs to the session section, where it is
+called `refresh`. The values of `sameSite` and `csrfSameSite` start with an
+upper case letter in the alpha configuration: `Lax`, `Strict` and `None`.
+:::
 
 ### Viewing the resulting configuration
 
@@ -327,11 +342,12 @@ The output contains every section, so it replaces all
 before using it.
 
 The output does not contain options that are not part of the alpha
-configuration yet, such as the cookie and session options. Keep those in your
-existing configuration.
+configuration yet, such as `email-domain` and `redirect-url`. Keep those in
+your existing configuration.
 
 :::warning
-The output contains secrets in plain text. This includes the values of
+The output contains secrets in plain text, such as the client secret, the
+cookie secret and Redis passwords. This includes the values of
 environment variables referenced in the alpha configuration, such as
 `${MY_SECRET}`: the reference is replaced by its value. A dollar sign in a
 value is written as `$$`, so that it is not read as a reference when the
@@ -348,9 +364,8 @@ configured by the alpha configuration.
 ### Legacy options of each section
 
 The following legacy flags/options belong to a section of the alpha
-configuration. Their respective environment variables are ignored unless the
-section is configured by legacy flags or config file options, as described
-above.
+configuration. See above for when their respective environment variables are
+used.
 
 #### Legacy upstream options
 
@@ -422,5 +437,39 @@ above.
 
 This also includes provider-specific options, such as options whose names include
 `oidc`, `azure`, `bitbucket`, `github`, `gitlab`, `google` or `keycloak`.
+
+#### Legacy cookie options
+
+- `cookie-name`/`cookie_name`
+- `cookie-secret`/`cookie_secret`
+- `cookie-secret-file`/`cookie_secret_file`
+- `cookie-domain`/`cookie_domains`
+- `cookie-path`/`cookie_path`
+- `cookie-expire`/`cookie_expire`
+- `cookie-secure`/`cookie_secure`
+- `cookie-httponly`/`cookie_httponly`
+- `cookie-samesite`/`cookie_samesite`
+- `cookie-csrf-per-request`/`cookie_csrf_per_request`
+- `cookie-csrf-per-request-limit`/`cookie_csrf_per_request_limit`
+- `cookie-csrf-expire`/`cookie_csrf_expire`
+- `cookie-csrf-samesite`/`cookie_csrf_samesite`
+
+#### Legacy session options
+
+- `cookie-refresh`/`cookie_refresh`
+- `session-cookie-minimal`/`session_cookie_minimal`
+- `session-store-type`/`session_store_type`
+- `redis-ca-path`/`redis_ca_path`
+- `redis-cluster-connection-urls`/`redis_cluster_connection_urls`
+- `redis-connection-idle-timeout`/`redis_connection_idle_timeout`
+- `redis-connection-url`/`redis_connection_url`
+- `redis-insecure-skip-tls-verify`/`redis_insecure_skip_tls_verify`
+- `redis-password`/`redis_password`
+- `redis-sentinel-connection-urls`/`redis_sentinel_connection_urls`
+- `redis-sentinel-master-name`/`redis_sentinel_master_name`
+- `redis-sentinel-password`/`redis_sentinel_password`
+- `redis-use-cluster`/`redis_use_cluster`
+- `redis-use-sentinel`/`redis_use_sentinel`
+- `redis-username`/`redis_username`
 
 ## Configuration Reference

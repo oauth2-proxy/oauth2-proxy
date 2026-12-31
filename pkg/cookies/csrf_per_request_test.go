@@ -10,6 +10,7 @@ import (
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/encryption"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -24,13 +25,13 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 	BeforeEach(func() {
 		cookieOpts = &options.Cookie{
 			Name:           cookieName,
-			Secret:         cookieSecret,
+			Secret:         &options.SecretSource{Value: cookieSecret},
 			Domains:        []string{cookieDomain},
 			Path:           cookiePath,
 			Expire:         time.Hour,
-			Secure:         true,
-			HTTPOnly:       true,
-			CSRFPerRequest: true,
+			Insecure:       ptr.To(false),
+			ScriptAccess:   options.ScriptAccessDenied,
+			CSRFPerRequest: ptr.To(true),
 			CSRFExpire:     time.Duration(5) * time.Minute,
 		}
 
@@ -117,7 +118,10 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 				Value: encoded,
 			}
 
-			_, _, valid := encryption.Validate(cookie, cookieOpts.Secret, cookieOpts.Expire)
+			cookieSecret, err := cookieOpts.GetSecret()
+			Expect(err).ToNot(HaveOccurred())
+
+			_, _, valid := encryption.Validate(cookie, cookieSecret, cookieOpts.Expire)
 			Expect(valid).To(BeTrue())
 		})
 	})
@@ -159,7 +163,7 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 				))
 				Expect(rw.Header().Get("Set-Cookie")).To(ContainSubstring(
 					fmt.Sprintf(
-						"; Path=%s; Domain=%s; Max-Age=%d; HttpOnly; Secure",
+						"; Path=%s; Domain=%s; Max-Age=%d; HttpOnly; Secure; SameSite=Lax",
 						cookiePath,
 						cookieDomain,
 						int(cookieOpts.CSRFExpire.Seconds()),
@@ -176,7 +180,7 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 
 				Expect(rw.Header().Get("Set-Cookie")).To(Equal(
 					fmt.Sprintf(
-						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure",
+						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
 						privateCSRF.cookieName(),
 						cookiePath,
 						cookieDomain,
@@ -216,18 +220,13 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 				for _, csrf := range []*csrf{privateCSRF1, privateCSRF2, privateCSRF3} {
 					encoded, err := csrf.encodeCookie()
 					Expect(err).ToNot(HaveOccurred())
-					csrfCookieOptions := &CookieOptions{
-						Name:       csrf.cookieName(),
-						Value:      encoded,
-						Domains:    csrf.cookieOpts.Domains,
-						Expiration: csrf.cookieOpts.CSRFExpire,
-						SameSite:   getCSRFSameSite(csrf.cookieOpts),
-						Path:       csrf.cookieOpts.Path,
-						HTTPOnly:   csrf.cookieOpts.HTTPOnly,
-						Secure:     csrf.cookieOpts.Secure,
-					}
 
-					cookie := MakeCookieFromOptions(req, csrfCookieOptions)
+					csrfCookieOpts := *csrf.cookieOpts
+					csrfCookieOpts.Name = csrf.cookieName()
+					csrfCookieOpts.Expire = csrfCookieOpts.CSRFExpire
+					csrfCookieOpts.SameSite = getCSRFSameSite(csrf.cookieOpts)
+
+					cookie := MakeCookieFromOptions(req, encoded, &csrfCookieOpts)
 					cookies = append(cookies, fmt.Sprintf("%v=%v", cookie.Name, cookie.Value))
 				}
 
@@ -258,7 +257,7 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 				Expect(clearedCookies).To(HaveLen(2))
 				Expect(clearedCookies[0]).To(Equal(
 					fmt.Sprintf(
-						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure",
+						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
 						privateCSRF1.cookieName(),
 						cookiePath,
 						cookieDomain,
@@ -266,7 +265,7 @@ var _ = Describe("CSRF Cookie with non-fixed name Tests", func() {
 				))
 				Expect(clearedCookies[1]).To(Equal(
 					fmt.Sprintf(
-						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure",
+						"%s=; Path=%s; Domain=%s; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
 						privateCSRF2.cookieName(),
 						cookiePath,
 						cookieDomain,

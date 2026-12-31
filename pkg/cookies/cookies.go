@@ -7,24 +7,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
 	requestutil "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests/util"
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
 )
-
-type CookieOptions struct {
-	Name       string
-	Value      string
-	Domains    []string
-	Expiration time.Duration
-	SameSite   string
-	Path       string
-	HTTPOnly   bool
-	Secure     bool
-}
 
 // MakeCookieFromOptions constructs a cookie based on the given *options.CookieOptions,
 // value and creation time
-func MakeCookieFromOptions(req *http.Request, opts *CookieOptions) *http.Cookie {
+func MakeCookieFromOptions(req *http.Request, value string, opts *options.Cookie) *http.Cookie {
 	domain := GetCookieDomain(req, opts.Domains)
 	// If nothing matches, create the cookie with the shortest domain
 	if domain == "" && len(opts.Domains) > 0 {
@@ -35,19 +26,26 @@ func MakeCookieFromOptions(req *http.Request, opts *CookieOptions) *http.Cookie 
 		domain = opts.Domains[len(opts.Domains)-1]
 	}
 
+	var httpOnly bool
+	if opts.ScriptAccess == options.ScriptAccessAllowed {
+		httpOnly = false
+	} else {
+		httpOnly = true
+	}
+
 	c := &http.Cookie{
 		Name:     opts.Name,
-		Value:    opts.Value,
+		Value:    value,
 		Path:     opts.Path,
 		Domain:   domain,
-		HttpOnly: opts.HTTPOnly,
-		Secure:   opts.Secure,
+		HttpOnly: httpOnly,
+		Secure:   !ptr.Deref(opts.Insecure, options.DefaultCookieInsecure),
 		SameSite: ParseSameSite(opts.SameSite),
 	}
 
-	if opts.Expiration > time.Duration(0) {
-		c.MaxAge = int(opts.Expiration.Seconds())
-	} else if opts.Expiration < time.Duration(0) {
+	if opts.Expire > time.Duration(0) {
+		c.MaxAge = int(opts.Expire.Seconds())
+	} else if opts.Expire < time.Duration(0) {
 		c.MaxAge = -1
 	}
 
@@ -76,17 +74,18 @@ func GetCookieDomain(req *http.Request, cookieDomains []string) string {
 	return ""
 }
 
-// ParseSameSite a valid http.SameSite value from a user supplied string for use of making cookies.
-func ParseSameSite(v string) http.SameSite {
+// Parse a valid http.SameSite value from a user supplied string for use of making cookies.
+func ParseSameSite(v options.SameSiteMode) http.SameSite {
 	switch v {
-	case "lax":
+	case options.SameSiteLax:
 		return http.SameSiteLaxMode
-	case "strict":
+	case options.SameSiteStrict:
 		return http.SameSiteStrictMode
-	case "none":
+	case options.SameSiteNone:
 		return http.SameSiteNoneMode
-	case "":
-		return 0
+	case options.SameSiteDefault:
+		// Default to Lax if not specified, as per https://web.dev/samesite-cookies-explained/#samesite-by-default
+		return http.SameSiteLaxMode
 	default:
 		panic(fmt.Sprintf("Invalid value for SameSite: %s", v))
 	}

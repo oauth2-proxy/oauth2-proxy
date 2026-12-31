@@ -120,7 +120,7 @@ func loadLegacyOptions(config string, extraFlags *pflag.FlagSet, args []string) 
 	legacyOpts := options.NewLegacyOptions()
 	legacySources, err := options.Load(config, optionsFlagSet, legacyOpts)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to load config: %v", err)
+		return nil, nil, fmt.Errorf("failed to load legacy config: %v", err)
 	}
 
 	opts, err := legacyOpts.ToOptions()

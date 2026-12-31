@@ -10,12 +10,10 @@ import (
 
 var _ = Describe("Common", func() {
 	var validSecretSourceValue []byte
-	const validSecretSourceEnv = "OAUTH2_PROXY_TEST_SECRET_SOURCE_ENV"
 	var validSecretSourceFile string
 
 	BeforeEach(func() {
 		validSecretSourceValue = []byte("This is a secret source value")
-		Expect(os.Setenv(validSecretSourceEnv, "This is a secret source env")).To(Succeed())
 		tmp, err := os.CreateTemp("", "oauth2-proxy-secret-source-test")
 		Expect(err).ToNot(HaveOccurred())
 		defer tmp.Close()
@@ -27,7 +25,6 @@ var _ = Describe("Common", func() {
 	})
 
 	AfterEach(func() {
-		Expect(os.Unsetenv(validSecretSourceEnv)).To(Succeed())
 		Expect(os.Remove(validSecretSourceFile)).To(Succeed())
 	})
 
@@ -46,38 +43,10 @@ var _ = Describe("Common", func() {
 			},
 			expectedMsg: multipleValuesForSecretSource,
 		}),
-		Entry("with a Value and FromEnv", validateSecretSourceTableInput{
-			source: func() options.SecretSource {
-				return options.SecretSource{
-					Value:   validSecretSourceValue,
-					FromEnv: validSecretSourceEnv,
-				}
-			},
-			expectedMsg: multipleValuesForSecretSource,
-		}),
 		Entry("with a Value and FromFile", validateSecretSourceTableInput{
 			source: func() options.SecretSource {
 				return options.SecretSource{
 					Value:    validSecretSourceValue,
-					FromFile: validSecretSourceFile,
-				}
-			},
-			expectedMsg: multipleValuesForSecretSource,
-		}),
-		Entry("with FromEnv and FromFile", validateSecretSourceTableInput{
-			source: func() options.SecretSource {
-				return options.SecretSource{
-					FromEnv:  validSecretSourceEnv,
-					FromFile: validSecretSourceFile,
-				}
-			},
-			expectedMsg: multipleValuesForSecretSource,
-		}),
-		Entry("with a Value, FromEnv and FromFile", validateSecretSourceTableInput{
-			source: func() options.SecretSource {
-				return options.SecretSource{
-					Value:    validSecretSourceValue,
-					FromEnv:  validSecretSourceEnv,
 					FromFile: validSecretSourceFile,
 				}
 			},
@@ -91,14 +60,6 @@ var _ = Describe("Common", func() {
 			},
 			expectedMsg: "",
 		}),
-		Entry("with a valid FromEnv", validateSecretSourceTableInput{
-			source: func() options.SecretSource {
-				return options.SecretSource{
-					FromEnv: validSecretSourceEnv,
-				}
-			},
-			expectedMsg: "",
-		}),
 		Entry("with a valid FromFile", validateSecretSourceTableInput{
 			source: func() options.SecretSource {
 				return options.SecretSource{
@@ -106,14 +67,6 @@ var _ = Describe("Common", func() {
 				}
 			},
 			expectedMsg: "",
-		}),
-		Entry("with an invalid FromEnv", validateSecretSourceTableInput{
-			source: func() options.SecretSource {
-				return options.SecretSource{
-					FromEnv: "INVALID_ENV",
-				}
-			},
-			expectedMsg: "error loading secret from environent: no value for for key \"INVALID_ENV\"",
 		}),
 		Entry("with an invalid FromFile", validateSecretSourceTableInput{
 			source: func() options.SecretSource {
