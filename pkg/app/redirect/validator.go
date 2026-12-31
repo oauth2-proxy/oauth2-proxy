@@ -46,7 +46,8 @@ func (v *validator) IsValidRedirect(redirect string) bool {
 		return false
 	case strings.HasPrefix(redirect, "/") && !strings.HasPrefix(redirect, "//") && !invalidRedirectRegex.MatchString(redirect):
 		return true
-	case strings.HasPrefix(redirect, "http://") || strings.HasPrefix(redirect, "https://"):
+	case (len(redirect) >= 7 && strings.EqualFold(redirect[:7], "http://")) ||
+		(len(redirect) >= 8 && strings.EqualFold(redirect[:8], "https://")):
 		redirectURL, err := url.Parse(redirect)
 		if err != nil {
 			logger.Printf("Rejecting invalid redirect %q: scheme unsupported or missing", redirect)
