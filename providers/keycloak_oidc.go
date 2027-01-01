@@ -159,7 +159,15 @@ func getClientRoles(claims *accessClaims) []string {
 		if roles, ok = accessMap["roles"]; !ok {
 			continue
 		}
-		for _, role := range roles.([]interface{}) {
+		rolesList, ok := roles.([]interface{})
+		if !ok {
+			continue
+		}
+		for _, roleValue := range rolesList {
+			role, ok := roleValue.(string)
+			if !ok {
+				continue
+			}
 			clientRoles = append(clientRoles, fmt.Sprintf("%s:%s", clientName, role))
 		}
 	}
