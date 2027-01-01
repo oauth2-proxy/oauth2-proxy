@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- [#3658](https://github.com/oauth2-proxy/oauth2-proxy/pull/3658) fix(keycloak): skip non-array resource roles instead of panicking (@FreemanBoss)
+
 # V7.15.6
 
 ## Release Highlights
