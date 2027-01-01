@@ -101,6 +101,25 @@ func newKeycloakOIDCProvider(serverURL *url.URL, opts options.Provider) *Keycloa
 }
 
 var _ = Describe("Keycloak OIDC Provider Tests", func() {
+	Context("getClientRoles", func() {
+		DescribeTable("skips malformed resource roles",
+			func(resourceAccess map[string]interface{}, expected []string) {
+				claims := &accessClaims{ResourceAccess: resourceAccess}
+				Expect(getClientRoles(claims)).To(ConsistOf(expected))
+			},
+			Entry("non-array roles", map[string]interface{}{
+				"clientA": map[string]interface{}{"roles": "admin"},
+			}, []string{}),
+			Entry("non-string role elements", map[string]interface{}{
+				"clientA": map[string]interface{}{"roles": []interface{}{"admin", 123, true}},
+			}, []string{"clientA:admin"}),
+			Entry("malformed and valid clients", map[string]interface{}{
+				"clientA": map[string]interface{}{"roles": "admin"},
+				"clientB": map[string]interface{}{"roles": []interface{}{"user"}},
+			}, []string{"clientB:user"}),
+		)
+	})
+
 	Context("New Provider Init", func() {
 		It("creates new keycloak oidc provider with expected defaults", func() {
 			p := newKeycloakOIDCProvider(nil, options.Provider{})
